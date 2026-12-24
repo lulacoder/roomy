@@ -1,0 +1,107 @@
+/// Moving any file or folder to the Trash, picked by hand and confirmed first.
+///
+/// Unlike cleaning up, nothing here is known to come back, so the choice is entirely the person's.
+/// What the system or an account can't do without is never offered, whatever is ticked. The rules
+/// say where things may go from, so a place nobody thought of is left alone.
+namespace roomy
+
+/// The same name, ignoring the case of plain letters like most Mac and Windows disks do.
+fn same_name(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let (x, y) = (a.byte(i), b.byte(i))
+        let p = if x >= 'A' && x <= 'Z' { x + 32 } else { x }
+        let q = if y >= 'A' && y <= 'Z' { y + 32 } else { y }
+        if p != q { return false }
+    }
+    true
+}
+
+fn one_of(name: str, names: [str]) -> bool {
+    for n in names { if same_name(name, n) { return true } }
+    false
+}
+
+/// Whether the file or folder at `path` may go to the Trash. `home` is the person's own folder.
+pub fn can_toss(path: str, home: str, windows: bool) -> bool {
+    let parts: Vec<str> = []
+    for p in path.split("/") { parts.push(p.clone()) }
+    // `/Users/me` is "", "Users", "me" and `C:/Users/me` is "C:", "Users", "me".
+    if parts.len() < 2 { return false }
+    if windows { if parts[0].len() != 2 || !parts[0].ends_with(":") { return false } } else if parts[0].len() > 0 { return false }
+    for i in 1..parts.len() { if parts[i].len() == 0 || parts[i] == "." || parts[i] == ".." || parts[i] == "(unreadable name)" { return false } }
+    let own: Vec<str> = []
+    for p in home.split("/") { own.push(p.clone()) }
+    let inside = own.len() >= 2 && parts.len() > own.len()
+    if inside { for i in 0..own.len() { if !same_name(own[i], parts[i]) { inside = false } } }
+    if inside { return can_toss_own(parts, own.len()) }
+    let n = parts.len() - 1
+    let top = parts[1].clone()
+    if windows {
+        if same_name(top, "Users") { return n >= 3 && same_name(parts[2], "Public") }
+        return !one_of(top, ["Windows", "Program Files", "Program Files (x86)", "ProgramData", "$$Recycle.Bin", "System Volume Information", "Recovery", "PerfLogs", "Boot", "EFI", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "bootmgr", "Documents and Settings"])
+    }
+    // Whole apps, but not a piece of one.
+    if top == "Applications" { return n >= 2 && parts[2] != "Utilities" && !path[0..split_path(path).1.len()].contains(".app") }
+    if top == "Users" { return n >= 3 && parts[2] == "Shared" }
+    if top == "Volumes" { return n >= 3 && !parts[3].starts_with(".") }
+    top == "opt" && n >= 3
+}
+
+/// The same for something in the person's own folder, which is the first `from` parts.
+fn can_toss_own(parts: Vec<str>, from: u64) -> bool {
+    let n = parts.len() - from
+    let first = parts[from].clone()
+    if same_name(first, ".Trash") { return false }
+    // The folders every account has. What is in them can go.
+    if n == 1 { return !one_of(first, ["Library", "AppData", "Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Videos", "Public", "Applications", "OneDrive", "NTUSER.DAT"]) }
+    if same_name(first, "AppData") { return n >= 3 }
+    if same_name(first, "Library") {
+        if n < 3 || same_name(parts[from + 1], "Keychains") { return false }
+        // Everything in iCloud Drive sits in one folder here.
+        return !same_name(parts[from + 1], "Mobile Documents") || n >= 4
+    }
+    true
+}
+
+/// Looks once more that the same kind of thing is still there.
+fn still_there(path: str, dir: bool) -> bool needs { std.os.Libc, walk.DarwinBulkSys, WinSys } {
+    let (name, up) = split_path(path)
+    let l = list_folder(Folder { id: 0u32, path: if std.os.windows() && up.len() == 2 { "${up}/" } else { up }, dev: 0 })
+    for item in l.items { if item.name == name && item.dir == dir { return true } }
+    false
+}
+
+fn toss(path: str, home: str, dir: bool) -> str needs { std.sys.Process, std.os.Libc, walk.DarwinBulkSys, WinSys } {
+    if !can_toss(path, home, std.os.windows()) { return "Roomy leaves that one alone" }
+    if !still_there(path, dir) { return "It changed since the scan" }
+    to_trash(path)
+}
+
+/// Whether a node can be ticked in the list.
+pub fn State.can_pick(s: State, id: u32) -> bool {
+    let n = s.disk.nodes[id.to_u64()]
+    if id == 0u32 || !(n.kind is .Dir || n.kind is .File) { return false }
+    can_toss(usual_path(s.disk.path(id)), s.home, std.os.windows())
+}
+
+/// Ticks something, or unticks it. A folder stands for everything in it, so nothing counts twice.
+pub fn State.flip(mut s: State, id: u32) {
+    if s.is_picked(id) {
+        let kept: Vec<u32> = []
+        for p in s.picks { if p != id { kept.push(p) } }
+        s.picks = move kept
+        return
+    }
+    if !s.can_pick(id) || s.held_by(id) { return }
+    let kept: Vec<u32> = []
+    for p in s.picks { if !s.disk.within(p, id) { kept.push(p) } }
+    kept.push(id)
+    s.picks = move kept
+}
+
+/// Whether a folder around it is ticked.
+pub fn State.held_by(s: State, id: u32) -> bool {
+    for p in s.picks { if p != id && s.disk.within(id, p) { return true } }
+    false
+}

@@ -160,6 +160,8 @@ pub fn usual_path(path: str) -> str {
 
 pub enum Errand {
     Trash { id: u32, scan: u64, path: str, sort: Sort, ground: Ground }
+    /// Something ticked by hand, which can be anything.
+    Toss { id: u32, scan: u64, path: str, home: str, dir: bool }
     /// Ask an app to quit.
     Quit { id: u32, scan: u64, name: str, pids: Vec<u64> }
     Stop
@@ -194,6 +196,10 @@ pub fn trash_worker(errands: std.sync.Channel<Errand>, outcomes: std.sync.Channe
             .Trash { id, scan, path, sort, ground } => {
                 let real = usual_path(path)
                 let problem = if !is_full(real) || !still_fits(real, sort, ground) { "It changed since the scan" } else { to_trash(real) }
+                let _ = outcomes.send(Outcome { id, scan, problem })
+            }
+            .Toss { id, scan, path, home, dir } => {
+                let problem = toss(usual_path(path), home, dir)
                 let _ = outcomes.send(Outcome { id, scan, problem })
             }
             .Quit { id, scan, name, pids } => {

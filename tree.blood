@@ -87,6 +87,17 @@ pub fn Tree.cut(mut t: Tree, id: u32) {
         t.nodes[i].junk -= junk
         at = t.nodes[i].parent
     }
+    // Whatever could be cleaned up in there went along.
+    let left: Vec<u32> = []
+    for f in t.finds { if !t.within(f, id) { left.push(f) } }
+    t.finds = move left
+}
+
+/// Whether `id` is `top`, or somewhere inside it.
+pub fn Tree.within(t: Tree, id: u32, top: u32) -> bool {
+    let at = id
+    while at != NO_NODE { if at == top { return true } ; at = t.nodes[at.to_u64()].parent }
+    false
 }
 
 /// Decides what a folder is once its files are known. Its parent was listed before it.

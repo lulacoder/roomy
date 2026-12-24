@@ -1,0 +1,66 @@
+namespace roomy
+
+const ME: str = "/Users/me"
+
+test "anything of your own can go, but not what an account needs" {
+    for p in ["/Users/me/movie.mov", "/Users/me/Documents/old", "/Users/me/code/app/src", "/Users/me/Downloads/x.dmg", "/Users/me/Library/Caches/Foo", "/Users/me/Library/Application Support/Foo", "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/a.mov", "/Applications/Foo.app", "/Users/Shared/game", "/Volumes/Stick/a", "/opt/homebrew/Cellar"] {
+        assert can_toss(p, ME, false)
+    }
+    for p in ["", "/", "a/b", "/Users", "/Users/me", "/Users/me/", "/Users/you", "/Users/you/file", "/Users/me/Library", "/Users/me/library", "/Users/me/Documents", "/Users/me/.Trash", "/Users/me/.Trash/a", "/Users/me/Library/Caches", "/Users/me/Library/Keychains/a", "/Users/me/Library/Mobile Documents/com~apple~CloudDocs", "/Users/me/../you/a", "/Users/me/./Library"] {
+        assert !can_toss(p, ME, false)
+    }
+    for p in ["/System", "/System/Library/a", "/System/Volumes/Data/private", "/Library/Fonts", "/private/var/db", "/usr/local/bin", "/bin/ls", "/Applications", "/Applications/Utilities", "/Applications/Foo.app/Contents", "/Volumes/Stick", "/opt/homebrew", "/Users/me/(unreadable name)"] {
+        assert !can_toss(p, ME, false)
+    }
+    // Without a home folder to go by, only the shared places are left.
+    assert !can_toss("/Users/me/a", "", false) && !can_toss("/a/b", "/", false)
+}
+
+test "the same on Windows" {
+    let me = "C:/Users/me"
+    for p in ["C:/Users/me/a.iso", "c:/users/me/Documents/old", "C:/Users/me/AppData/Local/Foo", "D:/Games", "C:/Projects/a", "C:/Users/Public/a"] { assert can_toss(p, me, true) }
+    for p in ["C:", "C:/", "C:/Users", "C:/Users/me", "C:/Users/you/a", "C:/windows/System32", "C:/Program Files/Foo", "C:/Users/me/AppData", "C:/Users/me/AppData/Local", "C:/Users/me/Desktop", "D:/$$RECYCLE.BIN/a", "/Users/me/a"] { assert !can_toss(p, me, true) }
+}
+
+fn sample() -> State {
+    let s = State { home: "/Users/me", root: "/Users/me", tab: .Disk }
+    s.disk = Tree.with_root("/Users/me", .Dir)
+    let shop = s.disk.add(0u32, "shop", .Dir)
+    let mods = s.disk.add(shop, "node_modules", .Dir)
+    let film = s.disk.add(0u32, "film.mov", .File)
+    let _docs = s.disk.add(0u32, "Documents", .Dir)
+    let rest = s.disk.add(shop, "Small files", .Small)
+    s.disk.settle_folder(0u32, 0)
+    s.disk.settle_folder(shop, PACKAGE_JSON)
+    s.disk.settle_folder(mods, 0)
+    s.disk.grow(mods, 5_000_000, 3); s.disk.grow(film, 9_000_000, 1); s.disk.grow(rest, 1000, 2)
+    s
+}
+
+test "a folder stands for what is in it, so nothing is counted twice" {
+    let s = sample()
+    s.flip(2u32); s.flip(3u32)
+    assert s.picks == [2u32, 3u32] && s.picked_size() == 14_000_000
+    s.flip(1u32)
+    assert s.picks == [3u32, 1u32] && s.picked_size() == 14_001_000
+    assert s.held_by(2u32)
+    s.flip(2u32)
+    assert s.picks.len() == 2
+    s.flip(1u32)
+    assert s.picks == [3u32]
+    // The scanned folder, small files and Documents can't be ticked.
+    s.flip(0u32); s.flip(4u32); s.flip(5u32)
+    assert s.picks == [3u32]
+}
+
+test "what went to the Trash leaves the cleanup list too" {
+    let s = sample()
+    refresh(mut s)
+    assert s.finds == [2u32]
+    s.flip(1u32)
+    s.review = true
+    s.leaving = 1
+    settle_move(mut s, Outcome { id: 1u32, scan: 0, problem: "" })
+    assert s.disk.nodes[0].size == 9_000_000 && s.disk.nodes[0].junk == 0
+    assert s.finds.len() == 0 && s.picks.len() == 0 && !s.review
+}

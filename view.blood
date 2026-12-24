@@ -116,7 +116,7 @@ pub fn State.can_free(s: State) -> u64 {
 
 /// `1 folder`, `3 apps`.
 fn State.things(s: State, n: u64) -> str {
-    let one = if s.tab is .Disk { "folder" } else { "app" }
+    let one = if s.tab is .Memory { "app" } else if s.clean { "folder" } else { "item" }
     if n == 1 { "1 ${one}" } else { "${commas(n)} ${one}s" }
 }
 
@@ -239,7 +239,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else {
             if s.clean { draw_clean(s, mut v) } else { draw_panel(s, mut v) }
             draw_path(s, mut v)
-            draw_tip(s, mut v)
+            if s.review && !s.clean { draw_confirm(s, mut v) } else { draw_tip(s, mut v) }
         }
         if s.pointer && s.stage.px >= 0.0 {
             v.stack("pointer-at", layer(s.stage.px - 8.0, s.stage.py - 8.0)) { mut v =>
@@ -296,7 +296,8 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     let small_text = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) })
     let kids = if disk { s.disk.ranked(s.disk_at).len() } else { s.mem.ranked(s.mem_at).len() }
     let rows: f32 = if kids == 0 { 34.0 } else if kids > 80 { 3074.0 } else { kids.to_f32() * 38.0 }
-    let offer = if disk { s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
+    let ticked = disk && s.picks.len() > 0
+    let offer = ticked || if disk { s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
     let told = s.news.len() > 0
     // The panel is as tall as what it lists, up to the height of the window.
     let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { if disk { 34.0 } else { 48.0 } } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
@@ -314,7 +315,8 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
                 }
             }
             if told { v.text("news", s.news, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(rgb(0xffc48au32)), pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 }, fade_enter: true })) }
-            if offer { big_button(mut v, "clean", if disk { "Clean up" } else { "Quit apps" }, human(if disk { s.disk.nodes[0].junk } else { s.can_free() }, s.step()), true, .Clean(true)) }
+            if ticked { big_button(mut v, "toss", "Move ${s.things(s.picks.len())}…", human(s.picked_size(), 1000), !s.waiting(), .Review(true)) }
+            else if offer { big_button(mut v, "clean", if disk { "Clean up" } else { "Quit apps" }, human(if disk { s.disk.nodes[0].junk } else { s.can_free() }, s.step()), true, .Clean(true)) }
             if disk { draw_rows(s, s.disk, s.disk_at, mut v) } else { draw_rows(s, s.mem, s.mem_at, mut v) }
         }
     }
@@ -351,30 +353,51 @@ fn draw_rows(s: State, tree: Tree, at: u32, mut v: ui.View<Msg>) {
             v.text("none", why, v.style(ui.Style { color: .Some(t.subtle), pad: ui.Insets.xy(10.0, 8.0), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
         }
         let shown: u64 = if ranked.len() > 80 { 80 } else { ranked.len() }
+        let free: Vec<bool> = []
+        let any = false
+        for i in 0..shown {
+            let ok = s.tab is .Disk && !s.scanning && s.can_pick(ranked[i])
+            free.push(ok)
+            if ok { any = true }
+        }
+        let held = any && at != 0u32 && (s.is_picked(at) || s.held_by(at))
         for i in 0..shown {
             let id = ranked[i]
             let n = tree.nodes[id.to_u64()]
             let key = s.key_for(tree, id)
             let lit = s.stage.hover == .Some(key) || s.selected == .Some(id)
             let row = v.style(ui.Style {
-                radius: 9.0, pad: ui.Insets.xy(10.0, 6.0), animate: true, fade_enter: true
+                radius: 9.0, animate: true, fade_enter: true
                 bg: .Some(ui.Color.from_rgb(0xffffffu32, if lit { 0.09 } else { 0.0 })), pressed_bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.14))
             })
             // Rows are known by what they show, so they slide to their new place when the order changes.
-            v.col("r${key}", ui.Box { h: .Fixed(38.0), gap: 6.0, style: row }) { mut v =>
+            let room: f32 = if any { 27.0 } else { 0.0 }
+            v.row("r${key}", ui.Box { h: .Fixed(38.0), style: row }) { mut v =>
                 v.on_click(.Open(id))
-                v.row("line", ui.Box { h: .Fixed(16.0), gap: 8.0, align: .Center }) { mut v =>
-                    one_line(mut v, "name", n.name, LIST_W - 116.0, name_font, v.style(ui.Style { font: name_font, color: .Some(t.text) }))
-                    v.space()
-                    v.text("size", human(n.size, s.step()), v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) }))
+                if any {
+                    // The whole left end ticks, so a near miss doesn't open the folder. Things that
+                    // have to stay get an empty space, so the names line up.
+                    v.row("pick", ui.Box { w: .Fixed(room + 10.0), h: .Fixed(38.0), align: .Center, pad: ui.Insets { left: 10.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        if free[i] {
+                            if !held { v.on_click(.Pick(id)) }
+                            tick(mut v, held || s.is_picked(id))
+                        }
+                    }
                 }
-                let bar = v.spring("bar", (LIST_W - 36.0) * (n.size.to_f64() / whole).to_f32(), ui.motion.REFLOW)
-                let ink = ui.Color.over_srgb(rgb(fill_of(tree, id)), rgb(0xffffffu32), 0.14)
-                // The orange end of a bar is what can go.
-                let part = if n.tint { 0.0 } else { bar * part_of(n.junk, n.size) }
-                v.row("bars", ui.Box { h: .Fixed(3.0), gap: if part > 1.0 { 1.0 } else { 0.0 } }) { mut v =>
-                    v.rect("bar", ui.Box { w: .Fixed(large(bar - part, 2.0)), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(ink) }) })
-                    if part > 1.0 { v.rect("part", ui.Box { w: .Fixed(part), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(rgb(MOLTEN)) }) }) }
+                v.col("what", ui.Box { w: .Fixed(LIST_W - 16.0 - (if any { room + 10.0 } else { 0.0 })), h: .Fixed(38.0), gap: 6.0, pad: ui.Insets { left: if any { 0.0 } else { 10.0 }, top: 6.0, right: 10.0, bottom: 6.0 } }) { mut v =>
+                    v.row("line", ui.Box { h: .Fixed(16.0), gap: 8.0, align: .Center }) { mut v =>
+                        one_line(mut v, "name", n.name, LIST_W - 116.0 - room, name_font, v.style(ui.Style { font: name_font, color: .Some(t.text) }))
+                        v.space()
+                        v.text("size", human(n.size, s.step()), v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) }))
+                    }
+                    let bar = v.spring("bar", (LIST_W - 36.0 - room) * (n.size.to_f64() / whole).to_f32(), ui.motion.REFLOW)
+                    let ink = ui.Color.over_srgb(rgb(fill_of(tree, id)), rgb(0xffffffu32), 0.14)
+                    // The orange end of a bar is what can go.
+                    let part = if n.tint { 0.0 } else { bar * part_of(n.junk, n.size) }
+                    v.row("bars", ui.Box { h: .Fixed(3.0), gap: if part > 1.0 { 1.0 } else { 0.0 } }) { mut v =>
+                        v.rect("bar", ui.Box { w: .Fixed(large(bar - part, 2.0)), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(ink) }) })
+                        if part > 1.0 { v.rect("part", ui.Box { w: .Fixed(part), h: .Fixed(3.0), style: v.style(ui.Style { radius: 1.5, bg: .Some(rgb(MOLTEN)) }) }) }
+                    }
                 }
             }
             v.on_input({ move e =>
@@ -656,6 +679,54 @@ fn tick(mut v: ui.View<Msg>, on: bool) {
     })
     v.stack("tick", ui.Box { w: .Fixed(17.0), h: .Fixed(17.0), align: .Center, justify: .Center, style: face }) { mut v =>
         if on { v.text("mark", "✓", v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), color: .Some(rgb(0x2a1006u32)) })) }
+    }
+}
+
+/// Asks before anything ticked by hand moves, with every path. The rest of the window waits.
+fn draw_confirm(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let w: f32 = 460.0
+    let rows = s.picks.len().to_f32() * 46.0
+    let h = small(rows + 176.0, s.height - 80.0)
+    let name_font = ui.Font.sized(12.5, ui.FACE_MEDIUM)
+    let label = v.style(ui.Style { font: name_font, color: .Some(rgb(0xffffffu32)) })
+    let quiet = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+    let foot = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true, fade_enter: true, bg: .Some(ui.Color.from_rgb(0x000000u32, 0.55)) })
+    v.stack("shade", ui.Box { w: .Fill, h: .Fill, style: shade }) { mut v => v.on_click(.Review(false)) }
+    v.stack("confirm-at", layer((s.width - w) * 0.5, (s.height - h) * 0.5)) { mut v =>
+        let card = v.style(ui.Style { overlay: true, blocks_input: true, fade_enter: true, clip_children: true, bg: .Some(rgb(0x1d1f26u32)), border_w: 0.5, border: .Some(ui.Color.from_rgb(0xffffffu32, 0.18)), radius: 18.0, shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6 })
+        v.col("confirm", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: card, pad: ui.Insets.all(20.0) }) { mut v =>
+            // The window's own shortcuts rest while this is open.
+            v.key(.Escape, ui.Mods {}, .Review(false))
+            v.key(.Backspace, ui.Mods {}, .Review(false))
+            v.text("ask", "Move ${s.things(s.picks.len())} to the ${bin_name()}?", v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
+            v.text("warn", "Roomy can't tell if you still need ${if s.picks.len() == 1 { "this" } else { "these" }}. You can put ${if s.picks.len() == 1 { "it" } else { "them" }} back until you empty the ${bin_name()}.", quiet)
+            v.scroll("confirm-list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for id in s.picks {
+                    let node = s.disk.nodes[id.to_u64()]
+                    v.col("t${id}", ui.Box { h: .Fixed(46.0), gap: 2.0, justify: .Center }) { mut v =>
+                        v.row("line", ui.Box { h: .Fixed(17.0), align: .Center }) { mut v =>
+                            one_line(mut v, "name", node.name, w - 140.0, name_font, label)
+                            v.space()
+                            v.text("size", human(node.size, 1000), quiet)
+                        }
+                        v.text("path", tail_clip(shown_path(s.disk.path(node.parent)), 66), foot)
+                    }
+                }
+            }
+            v.row("answer", ui.Box { h: .Fixed(46.0), gap: 10.0, align: .Center }) { mut v =>
+                v.text("state", if s.leaving > 0 { "Moving, ${s.leaving} to go…" } else { "${human(s.picked_size(), 1000)} in total" }, quiet)
+                v.space()
+                if s.leaving == 0 {
+                    small_button(mut v, "cancel", "Cancel", .Review(false))
+                    v.button_styled("go", "Move to ${bin_name()}", v.style(ui.Style {
+                        color: .Some(rgb(0xffffffu32)), bg: .Some(rgb(0xb84a14u32)), hover_bg: .Some(rgb(0xd05c1eu32)), pressed_bg: .Some(rgb(0x963a0eu32))
+                        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), radius: 9.0, pad: ui.Insets.xy(12.0, 5.0)
+                    }), .Move)
+                }
+            }
+        }
     }
 }
 

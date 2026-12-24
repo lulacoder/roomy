@@ -19,6 +19,7 @@ A native app for macOS and Windows, written in [Blood](https://github.com/anomal
 - **3D.** The blocks grow into a city: bigger files are taller. Drag to turn it, scroll to zoom.
 - **Liquid.** Orange liquid shows how much of each folder can be rebuilt, to scale.
 - **Clean up.** Tick folders such as `node_modules` or `target`, review the full paths, then move them to the Trash or the Recycle Bin.
+- **Move anything.** Tick any file or folder in the list, check the paths, and confirm to move it to the Trash or the Recycle Bin.
 - **Memory.** Every running app, refreshed every three seconds.
 - **Quit apps.** On a Mac, tick open apps in Memory, review them, then quit them together. They can still ask you to save, and none is forced.
 
@@ -52,6 +53,12 @@ own folders are never offered. The rules are in [cleanup.blood](cleanup.blood).
 
 Roomy checks each folder again right before it moves, and never empties the Trash or the Recycle Bin. Still, read the
 paths in the review: rebuilding can take time and a connection, and a rule can be wrong about a folder.
+
+## Moving anything else
+
+Files and folders you tick yourself in the list don't have to be rebuildable. Roomy asks first and shows
+every path. The system's own folders, other people's folders, and the ones an account needs, such as
+Library or Documents itself, can't be ticked. The rules are in [toss.blood](toss.blood).
 
 ## Development
 

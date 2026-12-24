@@ -30,7 +30,7 @@ fn sync(mut s: State, change: Change) {
     } else if s.tab is .Disk {
         s.stage.set_form(s.disk_form)
         s.stage.show(plan(s.disk, s.disk_at, space, area), change)
-        if s.clean { mark(mut s) }
+        if s.clean || s.picks.len() > 0 { mark(mut s) }
     } else {
         s.stage.set_form(s.mem_form)
         if s.mem.nodes.len() > 0 { s.stage.show(plan(s.mem, s.mem_at, 0, area), change) }
@@ -65,7 +65,7 @@ fn mark(mut s: State) {
     for i in 0..s.stage.items.len() {
         let on = false
         let node = s.stage.items[i].node
-        if s.clean && s.stage.items[i].live && node != NO_NODE && node.to_u64() < (if s.tab is .Disk { s.disk.nodes.len() } else { s.mem.nodes.len() }) { on = s.is_picked(node) }
+        if s.stage.items[i].live && node != NO_NODE && node.to_u64() < (if s.tab is .Disk { s.disk.nodes.len() } else { s.mem.nodes.len() }) { on = s.is_picked(node) }
         if s.stage.items[i].picked != on {
             s.stage.items[i].picked = on
             if on { s.stage.items[i].stir = 1.0; s.stage.items[i].swing += 1.6 }
@@ -75,7 +75,7 @@ fn mark(mut s: State) {
 }
 
 fn set_clean(mut s: State, on: bool) {
-    if s.starting() || s.leaving > 0 || (on && s.tab is .Memory && s.running.len() == 0) { return }
+    if s.starting() || s.leaving > 0 || (on && s.review) || (on && s.tab is .Memory && s.running.len() == 0) { return }
     s.clean = on
     s.review = false
     s.only = .Keep
@@ -102,6 +102,7 @@ fn move_picks(mut s: State, errands: std.sync.Channel<Errand>) {
     }
     for id in s.picks {
         let n = s.disk.nodes[id.to_u64()]
+        if !s.clean { let _ = errands.send(.Toss { id, scan: s.scan, path: s.disk.path(id), home: s.home.clone(), dir: n.kind is .Dir }); continue }
         let _ = errands.send(.Trash { id, scan: s.scan, path: s.disk.path(id), sort: n.sort, ground: n.ground })
     }
 }
@@ -125,6 +126,7 @@ fn settle_move(mut s: State, o: Outcome) {
         for step in s.disk.trail(s.disk_at) { if step == o.id { inside = true } }
         if inside { s.disk_at = s.disk.nodes[o.id.to_u64()].parent }
         s.disk.cut(o.id)
+        s.selected = .None
         sync(mut s, if inside { .Zoom } else { .Same })
         for i in 0..s.stage.items.len() { s.stage.items[i].stir = 1.0 }
     }
@@ -305,6 +307,8 @@ fn update(mut s: State, msg: Msg, jobs: std.sync.Channel<Job>, found: std.sync.C
             if tab == s.tab || s.leaving > 0 { return }
             if s.clean { set_clean(mut s, false) }
             s.news = ""
+            s.review = false
+            s.picks.clear()
             s.tab = tab
             s.selected = .None
             if tab is .Memory { measure(mut s, asks) }
@@ -323,12 +327,19 @@ fn update(mut s: State, msg: Msg, jobs: std.sync.Channel<Job>, found: std.sync.C
         // Esc leaves the review first, then the cleanup, then the folder.
         .Up => if s.leaving > 0 { } else if s.review { s.review = false } else if s.clean && s.current() == 0u32 { set_clean(mut s, false) } else { go_up(mut s) }
         .Rescan => { if s.leaving > 0 { return } ; begin_scan(mut s, s.root.clone(), jobs); sync(mut s, .Swap) }
-        .Places => { if s.leaving > 0 { return } ; if s.clean { set_clean(mut s, false) } ; s.root = ""; s.scan += 1; s.scanning = false; s.selected = .None; sync(mut s, .Swap) }
+        .Places => { if s.leaving > 0 { return } ; if s.clean { set_clean(mut s, false) } ; s.picks.clear(); s.review = false; s.news = ""; s.root = ""; s.scan += 1; s.scanning = false; s.selected = .None; sync(mut s, .Swap) }
         .Reveal => reveal(s)
         .Clean(on) => set_clean(mut s, on)
         .Only(k) => { s.only = if s.only == k { .Keep } else { k }; refresh(mut s) }
         .Pick(id) => {
             if s.waiting() || s.leaving > 0 { return }
+            if !s.clean {
+                if !(s.tab is .Disk) || s.review { return }
+                s.news = ""
+                s.flip(id)
+                mark(mut s)
+                return
+            }
             let kept: Vec<u32> = []
             for p in s.picks { if p != id { kept.push(p) } }
             if kept.len() == s.picks.len() { kept.push(id) }
