@@ -210,8 +210,11 @@ int64_t roomy_win_real(const char *path, uint64_t len, uint8_t *out, uint64_t ca
     int64_t used = 0;
     wchar_t *full = malloc(PATH_MAX_W * sizeof(wchar_t));
     DWORD n = full ? GetFinalPathNameByHandleW(h, full, PATH_MAX_W, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) : 0;
-    // The first four characters only mark it as a long path.
-    if (n > 4 && n < PATH_MAX_W) used = WideCharToMultiByte(CP_UTF8, 0, full + 4, (int)n - 4, (char *)out, cap > INT32_MAX ? INT32_MAX : (int)cap, NULL, NULL);
+    if (n >= PATH_MAX_W) n = 0;
+    // The first four characters only mark it as a long path. A shared folder has "UNC\\server" after them.
+    DWORD skip = 4;
+    if (n > 8 && !wcsncmp(full + 4, L"UNC\\", 4)) { skip = 6; full[6] = L'\\'; }
+    if (n > skip) used = WideCharToMultiByte(CP_UTF8, 0, full + skip, (int)(n - skip), (char *)out, cap > INT32_MAX ? INT32_MAX : (int)cap, NULL, NULL);
     free(full);
     CloseHandle(h);
     return used;

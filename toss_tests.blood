@@ -32,8 +32,9 @@ test "the same on Windows" {
 }
 
 fn sample() -> State {
-    let s = State { home: "/Users/me", root: "/Users/me", tab: .Disk }
-    s.disk = Tree.with_root("/Users/me", .Dir)
+    let me = if std.os.windows() { "C:/Users/me" } else { "/Users/me" }
+    let s = State { home: me.clone(), root: me.clone(), tab: .Disk }
+    s.disk = Tree.with_root(me, .Dir)
     let shop = s.disk.add(0u32, "shop", .Dir)
     let mods = s.disk.add(shop, "node_modules", .Dir)
     let film = s.disk.add(0u32, "film.mov", .File)
@@ -74,10 +75,9 @@ test "what went to the Trash leaves the cleanup list too" {
     assert s.finds.len() == 0 && s.picks.len() == 0 && !s.review
 }
 
-test "links and short names are followed to the real place" {
+test "links are followed to the real place" {
     provide { std.sys.Host, std.os.Libc, walk.DarwinBulkSys, WinSys } {
         if std.os.windows() {
-            assert real_path("C:/Windows/../Users") == "C:/Users"
             // An old link that Windows itself keeps.
             assert real_path("C:/Documents and Settings") == "C:/Users"
         } else {

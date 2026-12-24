@@ -50,11 +50,15 @@ Run @(
 
 # Tick two folders, review them, and move them to the Recycle Bin.
 Run @("$top still rest click:1030,150 rest wait:20 clean.png click:1030,336 click:1030,380 rest wait:20 ticked.png click:1030,562 rest wait:20 review.png click:1030,332 rest wait:20 moved.png")
+# Tick any folder in the list, confirm, and move it there too.
+Run @("$top still rest wait:20 click:925,197 rest wait:20 picked.png click:1030,150 rest wait:20 confirm.png click:746,448 rest wait:20 tossed.png")
 Write-Host "Oddly named programs that really run here: $((Get-Process | Where-Object Name -match '\.exe\d' | ForEach-Object Name) -join ', ')"
 $bin = @((New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name })
 Write-Host "In the Recycle Bin: $($bin -join ', ')"
 if (Test-Path "$top\engine\target") { $problems += 'engine\target was not moved' }
 if (Test-Path "$top\shop\node_modules") { $problems += 'shop\node_modules was not moved' }
+if (Test-Path "$top\film") { $problems += 'film was ticked and confirmed, but not moved' }
+if ('film' -notin $bin) { $problems += 'film is not in the Recycle Bin' }
 if ('target' -notin $bin -or 'node_modules' -notin $bin) { $problems += 'They are gone, but not in the Recycle Bin' }
 if (-not (Test-Path "$top\backup\target\family-photos.zip")) { $problems += 'It touched a folder that is not a build' }
 if (-not (Test-Path "$top\shop\public\hero.mov")) { $problems += 'It touched a file that is not a build' }
