@@ -16,6 +16,15 @@ test "anything of your own can go, but not what an account needs" {
     assert !can_toss("/Users/me/a", "", false) && !can_toss("/a/b", "/", false)
 }
 
+test "the home folder never goes, on whatever disk it is" {
+    for home in ["/Volumes/Big/me", "/Volumes/Big/me/"] { assert !can_toss("/Volumes/Big/me", home, false) }
+    assert !can_toss("/Volumes/Big/people", "/Volumes/Big/people/me", false)
+    assert can_toss("/Volumes/Big/me/old", "/Volumes/Big/me", false) && !can_toss("/Volumes/Big/me/Library", "/Volumes/Big/me/", false)
+    assert can_toss("/Volumes/Big/film", "/Volumes/Big/me", false)
+    assert !can_toss("D:/Homes/me", "D:/Homes/me", true) && !can_toss("d:/homes", "D:/Homes/me", true)
+    assert can_toss("D:/Homes/me/a", "D:/Homes/me", true)
+}
+
 test "the same on Windows" {
     let me = "C:/Users/me"
     for p in ["C:/Users/me/a.iso", "c:/users/me/Documents/old", "C:/Users/me/AppData/Local/Foo", "D:/Games", "C:/Projects/a", "C:/Users/Public/a"] { assert can_toss(p, me, true) }
@@ -63,4 +72,18 @@ test "what went to the Trash leaves the cleanup list too" {
     settle_move(mut s, Outcome { id: 1u32, scan: 0, problem: "" })
     assert s.disk.nodes[0].size == 9_000_000 && s.disk.nodes[0].junk == 0
     assert s.finds.len() == 0 && s.picks.len() == 0 && !s.review
+}
+
+test "links and short names are followed to the real place" {
+    provide { std.sys.Host, std.os.Libc, walk.DarwinBulkSys, WinSys } {
+        if std.os.windows() {
+            assert real_path("C:/Windows/../Users") == "C:/Users"
+            // An old link that Windows itself keeps.
+            assert real_path("C:/Documents and Settings") == "C:/Users"
+        } else {
+            assert real_path("/tmp") == "/private/tmp"
+            assert toss("/tmp/anything", "/Users", false) == "Roomy leaves that one alone"
+        }
+        assert real_path("/no/such/place") == ""
+    }
 }

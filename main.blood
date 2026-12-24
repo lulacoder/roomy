@@ -435,6 +435,9 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, walk.DarwinBulkSys, ui.WindowHost, WinSys } {
         let args = std.os.args()
         let s = State { home: if std.os.windows() { tidy_path(std.os.env("USERPROFILE") ?? "C:/Users") } else { std.os.env("HOME") ?? "/Users" } }
+        // Rules about places go by where a path really leads.
+        let own = real_path(s.home)
+        if own.len() > 0 { s.home = move own }
         s.places = Tree.with_root("Places", .App)
         // How big each starting bubble is. Only for looks, since nothing is measured yet.
         let looks: [u64; 3] = [50, 34, 26]
@@ -453,7 +456,10 @@ pub fn main() -> u8 {
         let rest: u64 = if shot { 1 } else { 0 }
         if args.len() > rest {
             if args[rest] == "memory" { s.tab = .Memory; measure(mut s, asks) }
-            else if args[rest] != "start" { begin_scan(mut s, tidy_path(args[rest]), jobs) }
+            else if args[rest] != "start" {
+                let real = real_path(tidy_path(args[rest]))
+                begin_scan(mut s, if real.len() > 0 { real } else { tidy_path(args[rest]) }, jobs)
+            }
             for i in rest + 1..args.len() { steps.push(args[i].clone()) }
         }
         let errands: std.sync.Channel<Errand> = std.sync.Channel.new(0)

@@ -18,6 +18,8 @@ shareable extern service WinSys {
     @target(os: "windows")
     fn recycle(path: [u8]) -> i32 = "roomy_win_recycle";
     @target(os: "windows")
+    fn real(path: [u8], mut buf: [u8]) -> i64 = "roomy_win_real";
+    @target(os: "windows")
     fn reveal(path: [u8]) = "roomy_win_reveal";
     @target(os: "windows")
     fn still() -> i32 = "roomy_win_still";
@@ -111,6 +113,18 @@ fn read_win_memory() -> MemSample needs { WinSys } {
 fn win_recycle(path: str) -> str needs { WinSys } {
     if std.os.target() is .Windows { if WinSys.recycle(path) == 0 { return "" } }
     "Windows didn't allow it"
+}
+
+/// Where a path really leads, or nothing.
+fn win_real(path: str) -> str needs { WinSys } {
+    let out = ""
+    if std.os.target() is .Windows {
+        let buf = std.bytes.Bytes.zeroed(98304)
+        let room: [u8] = buf.slice_mut(0u64, 98304u64)
+        let n = WinSys.real(path, mut room)
+        if n > 0 { out = tidy_path(std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) ?? "") }
+    }
+    out
 }
 
 fn win_reveal(path: str) needs { WinSys } { if std.os.target() is .Windows { WinSys.reveal(path) } }

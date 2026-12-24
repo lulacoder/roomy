@@ -31,10 +31,12 @@ pub fn can_toss(path: str, home: str, windows: bool) -> bool {
     if windows { if parts[0].len() != 2 || !parts[0].ends_with(":") { return false } } else if parts[0].len() > 0 { return false }
     for i in 1..parts.len() { if parts[i].len() == 0 || parts[i] == "." || parts[i] == ".." || parts[i] == "(unreadable name)" { return false } }
     let own: Vec<str> = []
-    for p in home.split("/") { own.push(p.clone()) }
-    let inside = own.len() >= 2 && parts.len() > own.len()
-    if inside { for i in 0..own.len() { if !same_name(own[i], parts[i]) { inside = false } } }
-    if inside { return can_toss_own(parts, own.len()) }
+    for p in home.split("/") { if own.len() == 0 || p.len() > 0 { own.push(p.clone()) } }
+    let apart = false
+    for i in 0..(if own.len() < parts.len() { own.len() } else { parts.len() }) { if !same_name(own[i], parts[i]) { apart = true } }
+    // The home folder itself, or something it is in. A home can be on any disk.
+    if !apart && parts.len() <= own.len() { return false }
+    if !apart && own.len() >= 2 { return can_toss_own(parts, own.len()) }
     let n = parts.len() - 1
     let top = parts[1].clone()
     if windows {
@@ -72,10 +74,24 @@ fn still_there(path: str, dir: bool) -> bool needs { std.os.Libc, walk.DarwinBul
     false
 }
 
+/// Where a path really leads, with every link on the way followed. Empty when it leads nowhere.
+fn real_path(path: str) -> str needs { std.sys.Process, WinSys } {
+    if std.os.windows() { return win_real(path) }
+    let out = output_of("/bin/realpath", ["--", path.clone()])
+    // Only the line's own end. A name may end in a space.
+    usual_path(if out.ends_with("\n") { out[0..out.len() - 1].clone() } else { out })
+}
+
 fn toss(path: str, home: str, dir: bool) -> str needs { std.sys.Process, std.os.Libc, walk.DarwinBulkSys, WinSys } {
-    if !can_toss(path, home, std.os.windows()) { return "Roomy leaves that one alone" }
-    if !still_there(path, dir) { return "It changed since the scan" }
-    to_trash(path)
+    // A folder on the way may be a link into a place that is left alone, so go by the real one.
+    let (name, up) = split_path(path)
+    let folder = real_path(if std.os.windows() && up.len() == 2 { "${up}/" } else { up })
+    let own = real_path(home)
+    if folder.len() == 0 || own.len() == 0 { return "It changed since the scan" }
+    let real = if folder.ends_with("/") { "${folder}${name}" } else { "${folder}/${name}" }
+    if !can_toss(real, own, std.os.windows()) { return "Roomy leaves that one alone" }
+    if !still_there(real, dir) { return "It changed since the scan" }
+    to_trash(real)
 }
 
 /// Whether a node can be ticked in the list.

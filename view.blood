@@ -682,16 +682,37 @@ fn tick(mut v: ui.View<Msg>, on: bool) {
     }
 }
 
+/// Text cut into lines no wider than `w`, with nothing left out.
+fn broken(text: str, w: f32, font: ui.Font, mut v: ui.View<Msg>) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = text.replace("\n", "⏎")
+    while rest.len() > 0 {
+        let n = if rest.len() > 120 { rest.floor_char_boundary(120) } else { rest.len() }
+        while n > 4 && v.measure_text(rest[0..n].clone(), font) > w { n = rest.floor_char_boundary(n - 3) }
+        out.push(rest[0..n].clone())
+        rest = rest[n..rest.len()].clone()
+    }
+    out
+}
+
 /// Asks before anything ticked by hand moves, with every path. The rest of the window waits.
 fn draw_confirm(s: State, mut v: ui.View<Msg>) {
     let t = ui.Theme.dark()
     let w: f32 = 460.0
-    let rows = s.picks.len().to_f32() * 46.0
+    let path_font = ui.Font.sized(11.0, ui.FACE_REGULAR)
+    // The whole path, on as many lines as it takes. Two things must never look the same here.
+    let paths: Vec<Vec<str>> = []
+    let rows: f32 = 0.0
+    for id in s.picks {
+        let lines = broken(shown_path(s.disk.path(id)), w - 48.0, path_font, mut v)
+        rows += 32.0 + lines.len().to_f32() * 14.0
+        paths.push(move lines)
+    }
     let h = small(rows + 176.0, s.height - 80.0)
     let name_font = ui.Font.sized(12.5, ui.FACE_MEDIUM)
     let label = v.style(ui.Style { font: name_font, color: .Some(rgb(0xffffffu32)) })
     let quiet = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
-    let foot = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+    let foot = v.style(ui.Style { font: path_font, color: .Some(t.muted) })
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, fade_enter: true, bg: .Some(ui.Color.from_rgb(0x000000u32, 0.55)) })
     v.stack("shade", ui.Box { w: .Fill, h: .Fill, style: shade }) { mut v => v.on_click(.Review(false)) }
     v.stack("confirm-at", layer((s.width - w) * 0.5, (s.height - h) * 0.5)) { mut v =>
@@ -703,15 +724,18 @@ fn draw_confirm(s: State, mut v: ui.View<Msg>) {
             v.text("ask", "Move ${s.things(s.picks.len())} to the ${bin_name()}?", v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
             v.text("warn", "Roomy can't tell if you still need ${if s.picks.len() == 1 { "this" } else { "these" }}. You can put ${if s.picks.len() == 1 { "it" } else { "them" }} back until you empty the ${bin_name()}.", quiet)
             v.scroll("confirm-list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                for id in s.picks {
+                for i in 0..s.picks.len() {
+                    let id = s.picks[i]
                     let node = s.disk.nodes[id.to_u64()]
-                    v.col("t${id}", ui.Box { h: .Fixed(46.0), gap: 2.0, justify: .Center }) { mut v =>
+                    v.col("t${id}", ui.Box { h: .Fixed(32.0 + paths[i].len().to_f32() * 14.0), justify: .Center }) { mut v =>
                         v.row("line", ui.Box { h: .Fixed(17.0), align: .Center }) { mut v =>
                             one_line(mut v, "name", node.name, w - 140.0, name_font, label)
                             v.space()
                             v.text("size", human(node.size, 1000), quiet)
                         }
-                        v.text("path", tail_clip(shown_path(s.disk.path(node.parent)), 66), foot)
+                        for n in 0..paths[i].len() {
+                            v.row("path${n}", ui.Box { h: .Fixed(14.0), align: .Center }) { mut v => v.text("part", paths[i][n], foot) }
+                        }
                     }
                 }
             }

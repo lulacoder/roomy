@@ -200,6 +200,23 @@ int32_t roomy_win_recycle(const char *path, uint64_t len) {
     return code;
 }
 
+// Writes where a path really leads, past links, short names and stand-in drives. 0 when nowhere.
+int64_t roomy_win_real(const char *path, uint64_t len, uint8_t *out, uint64_t cap) {
+    wchar_t *w = wide_path(path, len, true);
+    if (!w) return 0;
+    HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int64_t used = 0;
+    wchar_t *full = malloc(PATH_MAX_W * sizeof(wchar_t));
+    DWORD n = full ? GetFinalPathNameByHandleW(h, full, PATH_MAX_W, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) : 0;
+    // The first four characters only mark it as a long path.
+    if (n > 4 && n < PATH_MAX_W) used = WideCharToMultiByte(CP_UTF8, 0, full + 4, (int)n - 4, (char *)out, cap > INT32_MAX ? INT32_MAX : (int)cap, NULL, NULL);
+    free(full);
+    CloseHandle(h);
+    return used;
+}
+
 void roomy_win_reveal(const char *path, uint64_t len) {
     wchar_t *w = wide_path(path, len, false);
     if (!w) return;
