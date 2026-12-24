@@ -1,0 +1,43 @@
+/// Quitting open apps to free their memory.
+///
+/// Only apps with a Dock icon are offered, never the Finder or anything macOS runs by itself. Apps
+/// are asked to quit the way the Dock asks, so they can still save, and nothing is ever forced.
+namespace roomy
+
+/// An app that can be asked to quit: its node in the memory tree and its main processes.
+pub struct Running { id: u32, pids: Vec<u64> }
+
+/// The process ids of everything with a Dock icon, from what `lsappinfo list` prints.
+pub fn dock_pids(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for line in text.lines() {
+        let s = line.trim()
+        if !s.starts_with("pid = ") || !s.contains(" type=\"Foreground\"") { continue }
+        let (pid, _rest) = split_word(s[6..s.len()])
+        let n = std.num.parse_u64(pid) ?? 0
+        if n > 1 { out.push(n) }
+    }
+    out
+}
+
+/// Whether the program at `path` is an app people open and close themselves.
+pub fn can_quit(path: str) -> bool {
+    // The Finder and the rest of the desktop live here. Mail, Notes and the like don't.
+    if path.starts_with("/System/Library/") { return false }
+    path.contains(".app/") && app_of(path).0 != "Roomy"
+}
+
+/// Asks one app to quit and waits a few seconds. The answer is empty once it is gone.
+fn quit_app(name: str, pids: Vec<u64>) -> str needs { std.sys.Process } {
+    let left = false
+    for pid in pids {
+        // The number may belong to something else by now, so look again.
+        let path = output_of("/bin/ps", ["-p", "${pid}", "-o", "comm="]).trim()
+        if path.len() == 0 { continue }
+        if !can_quit(path) || app_of(path).0 != name { return "${name} changed since you looked" }
+        let ask = "function run(a) { ObjC.import('AppKit'); const app = $$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(a[0])); if (app.isNil() || !app.terminate) return; for (let i = 0; i < 25 && !app.terminated; i++) $$.NSRunLoop.currentRunLoop.runUntilDate($$.NSDate.dateWithTimeIntervalSinceNow(0.2)) }"
+        let _ = output_of("/usr/bin/osascript", ["-l", "JavaScript", "-e", ask, "${pid}"])
+        if output_of("/bin/ps", ["-p", "${pid}", "-o", "comm="]).trim().len() > 0 { left = true }
+    }
+    if left { "${name} is still open. It may be asking about unsaved work" } else { "" }
+}

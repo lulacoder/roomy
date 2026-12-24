@@ -160,10 +160,12 @@ pub fn usual_path(path: str) -> str {
 
 pub enum Errand {
     Trash { id: u32, scan: u64, path: str, sort: Sort, ground: Ground }
+    /// Ask an app to quit.
+    Quit { id: u32, scan: u64, name: str, pids: Vec<u64> }
     Stop
 }
 
-/// What became of one folder. `problem` is empty when it moved.
+/// What became of one folder or app. `problem` is empty when it moved or quit.
 pub struct Outcome { id: u32, scan: u64, problem: str }
 
 /// The last part of a path, and the path in front of it.
@@ -183,7 +185,7 @@ fn still_fits(path: str, sort: Sort, ground: Ground) -> bool needs { std.os.Libc
     sort != .Keep && classify(name, parent, grand, own.marks, beside.marks, ground) == sort
 }
 
-/// Moves folders to the Trash, one at a time. It never deletes anything.
+/// Moves folders to the Trash and asks apps to quit, one at a time. It never deletes or forces anything.
 pub fn trash_worker(errands: std.sync.Channel<Errand>, outcomes: std.sync.Channel<Outcome>) needs { std.sys.Process, std.os.Libc, walk.DarwinBulkSys, WinSys } {
     loop {
         let errand = errands.recv() catch { _ => return }
@@ -192,6 +194,10 @@ pub fn trash_worker(errands: std.sync.Channel<Errand>, outcomes: std.sync.Channe
             .Trash { id, scan, path, sort, ground } => {
                 let real = usual_path(path)
                 let problem = if !is_full(real) || !still_fits(real, sort, ground) { "It changed since the scan" } else { to_trash(real) }
+                let _ = outcomes.send(Outcome { id, scan, problem })
+            }
+            .Quit { id, scan, name, pids } => {
+                let problem = quit_app(name, pids)
                 let _ = outcomes.send(Outcome { id, scan, problem })
             }
         }

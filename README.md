@@ -20,6 +20,7 @@ A native app for macOS and Windows, written in [Blood](https://github.com/anomal
 - **Liquid.** Orange liquid shows how much of each folder can be rebuilt, to scale.
 - **Clean up.** Tick folders such as `node_modules` or `target`, review the full paths, then move them to the Trash or the Recycle Bin.
 - **Memory.** Every running app, refreshed every three seconds.
+- **Quit apps.** On a Mac, tick open apps in Memory, review them, then quit them together. They can still ask you to save, and none is forced.
 
 ## Build and run
 
@@ -40,7 +41,7 @@ Or open one folder right away: `Roomy.app/Contents/MacOS/roomy ~/code`
 | Key | |
 | --- | --- |
 | `1` `2` `3` `4` | Rings, blocks, bubbles, 3D |
-| `c` | Start or stop cleaning up |
+| `c` | Start or stop cleaning up, or picking apps to quit |
 | `Esc` | Back |
 
 ## What counts as rebuildable

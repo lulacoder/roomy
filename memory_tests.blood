@@ -4,7 +4,7 @@ const TOP: str = "Processes: 4 total\n\nPID    MEM   COMMAND\n30     220M+ Foo H
 const PS: str = "   20 /Applications/Foo.app/Contents/MacOS/Foo\n   30 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n   10 /System/Library/mds\n"
 
 test "helper processes are grouped under their app" {
-    let m = build_memory(TOP, PS, MemTotals {})
+    let m = build_memory(TOP, PS, [], MemTotals {})
     let mb: u64 = 1024 * 1024
     let .Some(foo) = m.tree.child_named(0u32, "Foo") else { assert false; return }
     assert m.tree.nodes[foo.to_u64()].size == 320 * mb

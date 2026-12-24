@@ -30,7 +30,7 @@ pub enum Msg {
     Pick(u32)
     PickAll
     Review(bool)
-    /// Move everything ticked to the Trash.
+    /// Move everything ticked to the Trash, or quit it.
     Move
     /// Pick up what the workers have finished.
     Poll
@@ -62,7 +62,9 @@ pub struct State {
     /// Draws a dot where the pointer is, for recordings.
     pointer: bool = false
     selected: Option<u32> = .None
-    /// Cleaning up: the side panel lists what can go.
+    /// The open apps that can be asked to quit.
+    running: Vec<Running> = []
+    /// Cleaning up: the side panel lists what can go, folders or apps.
     clean: bool = false
     /// Checking the paths before anything moves.
     review: bool = false
@@ -76,6 +78,8 @@ pub struct State {
     leaving: u64 = 0
     moved: u64 = 0
     failed: u64 = 0
+    /// What the last app that stayed open is up to.
+    trouble: str = ""
     /// How the last cleanup went.
     news: str = ""
     width: f32 = 1180.0
@@ -97,6 +101,24 @@ pub fn State.starting(s: State) -> bool { s.tab is .Disk && s.root.len() == 0 }
 pub fn State.step(s: State) -> u64 { if s.tab is .Disk { 1000 } else { 1024 } }
 
 pub fn State.current(s: State) -> u32 { if s.tab is .Disk { s.disk_at } else { s.mem_at } }
+
+/// Nothing can be ticked while a scan is still adding folders.
+pub fn State.waiting(s: State) -> bool { s.scanning && s.tab is .Disk }
+
+fn State.size_of(s: State, id: u32) -> u64 { if s.tab is .Disk { s.disk.nodes[id.to_u64()].size } else { s.mem.nodes[id.to_u64()].size } }
+
+/// What the apps that can quit use together.
+pub fn State.can_free(s: State) -> u64 {
+    let sum: u64 = 0
+    for r in s.running { sum += s.mem.nodes[r.id.to_u64()].size }
+    sum
+}
+
+/// `1 folder`, `3 apps`.
+fn State.things(s: State, n: u64) -> str {
+    let one = if s.tab is .Disk { "folder" } else { "app" }
+    if n == 1 { "1 ${one}" } else { "${commas(n)} ${one}s" }
+}
 
 /// The second line under a name.
 fn State.note(s: State, it: Item) -> str {
@@ -215,7 +237,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.starting() {
             draw_welcome(s, mut v)
         } else {
-            if s.clean && s.tab is .Disk { draw_clean(s, mut v) } else { draw_panel(s, mut v) }
+            if s.clean { draw_clean(s, mut v) } else { draw_panel(s, mut v) }
             draw_path(s, mut v)
             draw_tip(s, mut v)
         }
@@ -274,10 +296,10 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     let small_text = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) })
     let kids = if disk { s.disk.ranked(s.disk_at).len() } else { s.mem.ranked(s.mem_at).len() }
     let rows: f32 = if kids == 0 { 34.0 } else if kids > 80 { 3074.0 } else { kids.to_f32() * 38.0 }
-    let offer = disk && s.disk.nodes[0].junk > 0
-    let told = disk && s.news.len() > 0
+    let offer = if disk { s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
+    let told = s.news.len() > 0
     // The panel is as tall as what it lists, up to the height of the window.
-    let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { 34.0 } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
+    let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { if disk { 34.0 } else { 48.0 } } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
     v.stack("panel-at", layer(s.width - LIST_W - EDGE, HEAD_H + 4.0)) { mut v =>
         v.col("panel", ui.Box { w: .Fixed(LIST_W), h: .Fixed(tall), style: v.style(ui.Style { fade_enter: true, clip_children: true, ..glass(18.0) }), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 8.0 } }) { mut v =>
             v.col("sum", ui.Box { gap: 2.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 } }) { mut v =>
@@ -292,7 +314,7 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
                 }
             }
             if told { v.text("news", s.news, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(rgb(0xffc48au32)), pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 }, fade_enter: true })) }
-            if offer { big_button(mut v, "clean", "Clean up", human(s.disk.nodes[0].junk, 1000), true, .Clean(true)) }
+            if offer { big_button(mut v, "clean", if disk { "Clean up" } else { "Quit apps" }, human(if disk { s.disk.nodes[0].junk } else { s.can_free() }, s.step()), true, .Clean(true)) }
             if disk { draw_rows(s, s.disk, s.disk_at, mut v) } else { draw_rows(s, s.mem, s.mem_at, mut v) }
         }
     }
@@ -497,7 +519,7 @@ pub fn State.is_picked(s: State, id: u32) -> bool {
 
 pub fn State.picked_size(s: State) -> u64 {
     let sum: u64 = 0
-    for p in s.picks { sum += s.disk.nodes[p.to_u64()].size }
+    for p in s.picks { sum += s.size_of(p) }
     sum
 }
 
@@ -507,8 +529,9 @@ fn owner_of(s: State, id: u32) -> str {
     if up == NO_NODE { "" } else if up == 0u32 { nice_root(s, s.disk.nodes[0].name) } else { s.disk.nodes[up.to_u64()].name.clone() }
 }
 
-/// The key of a folder on the stage, or of the closest thing around it that is showing.
+/// The key of a folder or app on the stage, or of the closest thing around it that is showing.
 fn State.key_near(s: State, id: u32) -> u64 {
+    if s.tab is .Memory { return s.key_for(s.mem, id) }
     let at = id
     while at != NO_NODE {
         let key = s.key_for(s.disk, at)
@@ -518,36 +541,37 @@ fn State.key_near(s: State, id: u32) -> u64 {
     s.key_for(s.disk, id)
 }
 
-/// The side panel while cleaning up: what can go, sort by sort, then folder by folder.
+/// The side panel while cleaning up: what can go, sort by sort, then one by one.
 fn draw_clean(s: State, mut v: ui.View<Msg>) {
-    if s.disk.nodes.len() == 0 { return }
+    let disk = s.tab is .Disk
+    if (if disk { s.disk.nodes.len() } else { s.mem.nodes.len() }) == 0 { return }
     let t = ui.Theme.dark()
     let title = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(t.muted) })
     let big = v.style(ui.Style { font: ui.Font.sized(30.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
     let quiet = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted), pad: ui.Insets.xy(10.0, 6.0) })
     let sorts: u64 = 0
     for x in s.sums { if x > 0 { sorts += 1 } }
-    let listed: f32 = if s.review { s.picks.len().to_f32() * 62.0 } else { sorts.to_f32() * 32.0 + 40.0 + (if s.finds.len() > LISTED { LISTED } else { s.finds.len() }).to_f32() * 44.0 }
+    let listed: f32 = if s.review { s.picks.len().to_f32() * (if disk { 62.0 } else { 46.0 }) } else { sorts.to_f32() * 32.0 + 40.0 + (if s.finds.len() > LISTED { LISTED } else { s.finds.len() }).to_f32() * 44.0 }
     let tall = v.spring("panel-h", small(118.0 + listed + 74.0, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
     v.stack("panel-at", layer(s.width - LIST_W - EDGE, HEAD_H + 4.0)) { mut v =>
         v.col("clean-panel", ui.Box { w: .Fixed(LIST_W), h: .Fixed(tall), style: v.style(ui.Style { fade_enter: true, clip_children: true, ..glass(18.0) }), pad: ui.Insets { left: 8.0, top: 12.0, right: 8.0, bottom: 2.0 } }) { mut v =>
             v.col("sum", ui.Box { gap: 2.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 10.0 } }) { mut v =>
                 v.row("top", ui.Box { h: .Fixed(26.0), align: .Center }) { mut v =>
-                    v.text("name", if s.review { "Move to the ${bin_name()}?" } else { "Can be rebuilt" }, title)
+                    v.text("name", if disk { if s.review { "Move to the ${bin_name()}?" } else { "Can be rebuilt" } } else if s.review { "Quit these?" } else { "Open apps" }, title)
                     v.space()
                     if s.leaving == 0 { small_button(mut v, "back", if s.review { "Back" } else { "Done" }, if s.review { .Review(false) } else { .Clean(false) }) }
                 }
-                let sum = if s.review { s.picked_size() } else { s.disk.nodes[0].junk }
+                let sum = if s.review { s.picked_size() } else if disk { s.disk.nodes[0].junk } else { s.can_free() }
                 let shown = v.spring("total", (sum.to_f64() / 1000.0).to_f32(), ui.motion.SETTLE)
-                v.text("total", human((large(shown, 0.0).to_f64() * 1000.0).to_u64(), 1000), big)
+                v.text("total", human((large(shown, 0.0).to_f64() * 1000.0).to_u64(), s.step()), big)
             }
             if s.review { draw_review(s, mut v) } else { draw_finds(s, mut v) }
             if s.review {
-                v.text("safe", if s.leaving > 0 { "Moving, ${s.leaving} to go…" } else { "Kept there until you empty the ${bin_name()}." }, quiet)
-                big_button(mut v, "move", if s.picks.len() == 1 { "Move 1 folder" } else { "Move ${s.picks.len()} folders" }, human(s.picked_size(), 1000), s.leaving == 0, .Move)
+                v.text("safe", if s.leaving > 0 { "${if disk { "Moving" } else { "Quitting" }}, ${s.leaving} to go…" } else if disk { "Kept there until you empty the ${bin_name()}." } else { "Each can still ask you to save first." }, quiet)
+                big_button(mut v, "move", "${if disk { "Move" } else { "Quit" }} ${s.things(s.picks.len())}", human(s.picked_size(), s.step()), s.leaving == 0, .Move)
             } else {
-                v.text("hint", if s.scanning { "Still scanning…" } else if s.news.len() > 0 && s.picks.len() == 0 { s.news } else { "Tick what you don't need right now." }, quiet)
-                big_button(mut v, "review", if s.picks.len() == 0 { "Nothing ticked" } else { "Review ${s.picks.len()}" }, if s.picks.len() == 0 { "" } else { human(s.picked_size(), 1000) }, s.picks.len() > 0 && !s.scanning, .Review(true))
+                v.text("hint", if s.waiting() { "Still scanning…" } else if s.news.len() > 0 && s.picks.len() == 0 { s.news } else { (if disk { "Tick what you don't need right now." } else { "Tick what you're done with." }) }, quiet)
+                big_button(mut v, "review", if s.picks.len() == 0 { "Nothing ticked" } else { "Review ${s.picks.len()}" }, if s.picks.len() == 0 { "" } else { human(s.picked_size(), s.step()) }, s.picks.len() > 0 && !s.waiting(), .Review(true))
             }
         }
     }
@@ -585,14 +609,14 @@ fn draw_finds(s: State, mut v: ui.View<Msg>) {
             }
         }
         v.row("tools", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets { left: 10.0, top: 4.0, right: 4.0, bottom: 0.0 } }) { mut v =>
-            v.text("count", if s.finds.len() == 1 { "1 folder" } else { "${commas(s.finds.len())} folders" }, foot)
+            v.text("count", s.things(s.finds.len()), foot)
             v.space()
-            if s.finds.len() > 0 && !s.scanning { small_button(mut v, "all", if s.picks.len() > 0 { "Clear" } else { "Tick all" }, .PickAll) }
+            if s.finds.len() > 0 && !s.waiting() { small_button(mut v, "all", if s.picks.len() > 0 { "Clear" } else { "Tick all" }, .PickAll) }
         }
         for n in 0..s.finds.len() {
             if n >= LISTED { break }
             let id = s.finds[n]
-            let node = s.disk.nodes[id.to_u64()]
+            let (name, sub) = if s.tab is .Disk { (owner_of(s, id), s.disk.nodes[id.to_u64()].name.clone()) } else { (s.mem.nodes[id.to_u64()].name.clone(), processes(s, id)) }
             let near = s.key_near(id)
             let on = s.is_picked(id)
             let row = v.style(ui.Style {
@@ -603,11 +627,11 @@ fn draw_finds(s: State, mut v: ui.View<Msg>) {
                 v.on_click(.Pick(id))
                 tick(mut v, on)
                 v.col("what", ui.Box { w: .Fixed(LIST_W - 126.0), gap: 1.0 }) { mut v =>
-                    one_line(mut v, "name", owner_of(s, id), LIST_W - 126.0, name_font, label)
-                    one_line(mut v, "sub", node.name, LIST_W - 126.0, foot_font, foot)
+                    one_line(mut v, "name", name, LIST_W - 126.0, name_font, label)
+                    one_line(mut v, "sub", sub, LIST_W - 126.0, foot_font, foot)
                 }
                 v.space()
-                v.text("size", human(node.size, 1000), amount)
+                v.text("size", human(s.size_of(id), s.step()), amount)
             }
             v.on_input({ move e =>
                 match e.kind {
@@ -621,6 +645,11 @@ fn draw_finds(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn processes(s: State, id: u32) -> str {
+    let n = s.mem.nodes[id.to_u64()].count
+    if n == 1 { "1 process" } else { "${commas(n)} processes" }
+}
+
 fn tick(mut v: ui.View<Msg>, on: bool) {
     let face = v.style(ui.Style {
         radius: 5.0, animate: true, bg: .Some(if on { rgb(MOLTEN) } else { ui.Color.from_rgb(0xffffffu32, 0.04) }), border_w: 1.0, border: .Some(if on { rgb(CREST) } else { ui.Color.from_rgb(0xffffffu32, 0.32) })
@@ -630,7 +659,7 @@ fn tick(mut v: ui.View<Msg>, on: bool) {
     }
 }
 
-/// Every path in full, before anything moves.
+/// Every path in full, or every app, before anything moves or quits.
 fn draw_review(s: State, mut v: ui.View<Msg>) {
     let t = ui.Theme.dark()
     let name_font = ui.Font.sized(12.5, ui.FACE_MEDIUM)
@@ -639,6 +668,17 @@ fn draw_review(s: State, mut v: ui.View<Msg>) {
     let amount = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(rgb(0xe6e6eau32)) })
     v.scroll("review", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         for id in s.picks {
+            if s.tab is .Memory {
+                v.col("q${id}", ui.Box { h: .Fixed(46.0), gap: 2.0, justify: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { fade_enter: true }) }) { mut v =>
+                    v.row("line", ui.Box { h: .Fixed(17.0), align: .Center }) { mut v =>
+                        one_line(mut v, "name", s.mem.nodes[id.to_u64()].name, LIST_W - 120.0, name_font, label)
+                        v.space()
+                        v.text("size", human(s.size_of(id), 1024), amount)
+                    }
+                    v.text("count", processes(s, id), foot)
+                }
+                continue
+            }
             let node = s.disk.nodes[id.to_u64()]
             v.col("p${id}", ui.Box { h: .Fixed(62.0), gap: 2.0, justify: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { fade_enter: true }) }) { mut v =>
                 v.row("line", ui.Box { h: .Fixed(17.0), align: .Center }) { mut v =>

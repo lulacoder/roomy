@@ -1,0 +1,52 @@
+namespace roomy
+
+const APPS: str = " 1) \"Foo\" ASN:0x0-0x2002: \n    bundleID=\"x.foo\"\n    pid = 20 type=\"Foreground\" flavor=3 Version=\"1\" \n    pid = 30 type=\"UIElement\" flavor=3 Version=\"1\" \n    pid = 40 !signalled type=\"Foreground\" flavor=3 \n    pid = 21 type=\"Foreground\" flavor=3 \n    pid = 0 type=\"Foreground\" flavor=3 \n"
+
+test "only programs with a Dock icon are found" {
+    assert dock_pids(APPS) == [20u64, 40u64, 21u64]
+    assert dock_pids("").len() == 0
+}
+
+test "the desktop, background programs and Roomy itself are never offered" {
+    assert can_quit("/Applications/Foo.app/Contents/MacOS/Foo")
+    assert can_quit("/System/Applications/Mail.app/Contents/MacOS/Mail")
+    assert !can_quit("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
+    assert !can_quit("/Applications/Roomy.app/Contents/MacOS/roomy")
+    assert !can_quit("/opt/homebrew/bin/node")
+    assert !can_quit("")
+}
+
+test "an app is offered once, with its main processes and not its helpers" {
+    let top = "PID    MEM   COMMAND\n30     220M  Foo Helper\n20     100M  Foo\n21     50M   Foo\n40     90M   Finder\n10     1024K mds\n"
+    let ps = "   20 /Applications/Foo.app/Contents/MacOS/Foo\n   21 /Applications/Foo.app/Contents/MacOS/Foo\n   30 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n   40 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n   10 /System/Library/mds\n"
+    let m = build_memory(top, ps, dock_pids(APPS), MemTotals {})
+    assert m.running.len() == 1
+    assert m.running[0].pids == [20u64, 21u64]
+    assert m.tree.nodes[m.running[0].id.to_u64()].name == "Foo"
+}
+
+test "apps are listed largest first, and what was ticked is added up" {
+    let s = State { tab: .Memory }
+    s.mem = Tree.with_root("Everything running", .App)
+    let a = s.mem.add(0u32, "Small", .App)
+    let b = s.mem.add(0u32, "Big", .App)
+    let c = s.mem.add(0u32, "Background", .System)
+    s.mem.grow(a, 1024, 1); s.mem.grow(b, 4096, 1); s.mem.grow(c, 9999, 1)
+    s.running = [Running { id: a, pids: [5u64] }, Running { id: b, pids: [6u64] }]
+    set_clean(mut s, true)
+    assert s.clean && s.finds == [b, a]
+    assert s.can_free() == 5120
+    s.picks.push(b)
+    assert s.picked_size() == 4096
+    s.picks.push(a)
+    // One that stays open keeps its place, and one that quits leaves.
+    s.leaving = 2
+    settle_quit(mut s, Outcome { id: a, scan: 0, problem: "Small is still open" })
+    assert s.mem.nodes[0].size == 1024 + 4096 + 9999 && s.clean
+    settle_quit(mut s, Outcome { id: b, scan: 0, problem: "" })
+    assert s.mem.nodes[0].size == 1024 + 9999
+    assert !s.clean && s.leaving == 0 && s.news == "Quit 1 app using 4.0 KB. Small is still open."
+    // Gone from the list too, even before the next reading.
+    set_clean(mut s, true)
+    assert s.finds == [a]
+}

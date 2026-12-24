@@ -11,7 +11,12 @@ pub struct MemTotals {
     cached: u64 = 0
 }
 
-pub struct MemSample { tree: Tree, totals: MemTotals }
+pub struct MemSample {
+    tree: Tree
+    totals: MemTotals
+    /// The apps that can be asked to quit.
+    running: Vec<Running> = []
+}
 
 /// `220M` or `1024K+` as bytes.
 pub fn parse_mem(s: str) -> u64 {
@@ -55,8 +60,8 @@ pub fn app_of(path: str) -> (str, Kind) {
     if kind is .System { (background(), kind) } else { (last_part(path), kind) }
 }
 
-/// Builds the tree from the text `top` and `ps` print.
-pub fn build_memory(top: str, ps: str, totals: MemTotals) -> MemSample {
+/// Builds the tree from the text `top` and `ps` print. `dock` is every process with a Dock icon.
+pub fn build_memory(top: str, ps: str, dock: Vec<u64>, totals: MemTotals) -> MemSample {
     let paths: Map<u64, str> = Map.new()
     for line in ps.lines() {
         let (pid, path) = split_word(line)
@@ -64,6 +69,7 @@ pub fn build_memory(top: str, ps: str, totals: MemTotals) -> MemSample {
     }
     let t = Tree.with_root("Everything running", .App)
     let apps: Map<str, u32> = Map.new()
+    let running: Vec<Running> = []
     let in_table = false
     for line in top.lines() {
         if line.starts_with("PID") {
@@ -84,10 +90,17 @@ pub fn build_memory(top: str, ps: str, totals: MemTotals) -> MemSample {
                 } }
                 let id = t.add(parent, "${last_part(path)} (${pid})", .Proc)
                 t.grow(id, size, 1)
+                let docked = false
+                for d in dock { if d == pid { docked = true } }
+                if docked && can_quit(path) {
+                    let known = false
+                    for i in 0..running.len() { if running[i].id == parent { running[i].pids.push(pid); known = true } }
+                    if !known { running.push(Running { id: parent, pids: [pid] }) }
+                }
             }
         }
     }
-    MemSample { tree: move t, totals }
+    MemSample { tree: move t, totals, running: move running }
 }
 
 /// Reads `vm_stat`, using the same sums as Activity Monitor.
@@ -130,7 +143,7 @@ pub fn read_memory() -> MemSample needs { std.sys.Process, WinSys } {
     let total = std.num.parse_u64(output_of("/usr/sbin/sysctl", ["-n", "hw.memsize"]).trim()) ?? 0
     let ps = output_of("/bin/ps", ["-axo", "pid=,comm="])
     let top = output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem,command"])
-    build_memory(top, ps, parse_vm(output_of("/usr/bin/vm_stat", []), total))
+    build_memory(top, ps, dock_pids(output_of("/usr/bin/lsappinfo", ["list"])), parse_vm(output_of("/usr/bin/vm_stat", []), total))
 }
 
 /// Sends one reading for each `true` it is sent, and returns on `false`.
