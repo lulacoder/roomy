@@ -299,6 +299,7 @@ fn reveal(s: State) needs { std.sys.Process, WinSys } {
     if std.os.linux() {
         let path = s.disk.path(id)
         let target = if s.disk.nodes[id.to_u64()].kind is .File { split_path(path).1 } else { path }
+        if target.len() == 0 { target = "/" }
         let cmd = std.sys.command("xdg-open")
         cmd.args = [target]
         let _ = try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }

@@ -57,7 +57,10 @@ fn list_folder_linux(f: Folder) -> Listing needs { std.os.Libc } {
         for e in entries {
             out.marks |= mark_of(std.bytes.of_str(e.name))
             let full = std.path.join(f.path, e.name)
-            match e.kind {
+            let kind = if e.kind is .Other {
+                try { std.sys.stat_meta(std.os.lstat(full)?).kind } catch { _ => .Other }
+            } else { e.kind }
+            match kind {
                 .Dir => {
                     if out.dev != 0 {
                         let sub_dev = try { std.sys.stat_dev(std.os.lstat(full)?) } catch { _ => out.dev }
