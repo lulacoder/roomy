@@ -3,7 +3,7 @@
 # Roomy
 
 See what uses your computer's disk and memory, and clean up what your tools can build again.
-A native app for macOS and Windows, written in [Blood](https://github.com/anomalyco/blood), drawn with its `ui` library.
+A native app for macOS, Windows and Linux, written in [Blood](https://github.com/anomalyco/blood), drawn with its `ui` library.
 
 ![Roomy filling up with what can be rebuilt, then moving three folders to the Trash](media/demo.gif)
 
@@ -38,6 +38,15 @@ open Roomy.app
 ```
 
 Or open one folder right away: `Roomy.app/Contents/MacOS/roomy ~/code`
+
+**Linux:** you need Blood, Clang 16+ and the system libraries required by Blood's `ui` package. Scanning and Memory are supported; cleanup and Trash are disabled on Linux for now.
+
+```sh
+blood build roomy.main --release -o roomy
+./roomy
+```
+
+Or open one folder right away: `./roomy ~/code`
 
 | Key | |
 | --- | --- |

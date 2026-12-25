@@ -138,8 +138,84 @@ fn output_of(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
     try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }
 }
 
-pub fn read_memory() -> MemSample needs { std.sys.Process, WinSys } {
+/// Parses `/proc/meminfo` (values in kB).
+pub fn parse_proc_meminfo(text: str) -> MemTotals {
+    let total: u64 = 0
+    let avail: u64 = 0
+    let buffers: u64 = 0
+    let cached: u64 = 0
+    let sreclaim: u64 = 0
+    for line in text.lines() {
+        let at = line.find(":") catch { _ => continue }
+        let key = line[0..at]
+        let (num_s, _unit) = split_word(line[at + 1..line.len()])
+        let kb = std.num.parse_u64(num_s) ?? 0
+        if key == "MemTotal" { total = kb * 1024 }
+        else if key == "MemAvailable" { avail = kb * 1024 }
+        else if key == "Buffers" { buffers = kb * 1024 }
+        else if key == "Cached" { cached = kb * 1024 }
+        else if key == "SReclaimable" { sreclaim = kb * 1024 }
+    }
+    MemTotals {
+        total
+        used: if total > avail { total - avail } else { 0 }
+        cached: buffers + cached + sreclaim
+    }
+}
+
+fn is_linux_system(name: str) -> bool {
+    if name.starts_with("kworker") || name.starts_with("ksoftirqd") || name.starts_with("migration") || name.starts_with("rcu_") { return true }
+    for s in ["systemd", "systemd-journald", "systemd-udevd", "systemd-logind", "dbus-daemon", "kthreadd", "init"] {
+        if name == s { return true }
+    }
+    false
+}
+
+/// Builds the memory tree from Linux `(pid, rss_bytes, name)` entries.
+pub fn build_linux_memory(entries: Vec<(u64, u64, str)>, totals: MemTotals) -> MemSample {
+    let t = Tree.with_root("Everything running", .App)
+    let apps: Map<str, u32> = Map.new()
+    for e in entries {
+        let (pid, size, name) = e
+        if size == 0 { continue }
+        let sys = is_linux_system(name)
+        let (app, kind): (str, Kind) = if sys { (background(), .System) } else { (name.clone(), .App) }
+        let parent = apps.get(app) catch { _ => {
+            let id = t.add(0u32, app, kind)
+            apps.insert(app.clone(), id)
+            id
+        } }
+        let id = t.add(parent, "${name} (${pid})", .Proc)
+        t.grow(id, size, 1)
+    }
+    MemSample { tree: move t, totals }
+}
+
+fn read_memory_linux() -> MemSample needs { std.sys.Fs } {
+    let totals = try { parse_proc_meminfo(std.sys.Fs.read_text("/proc/meminfo")?) } catch { _ => MemTotals {} }
+    let entries: Vec<(u64, u64, str)> = []
+    let dirs = try { std.sys.Fs.list("/proc")? } catch { _ => Vec.new<std.sys.DirEntry>() }
+    for d in dirs {
+        if !(d.kind is .Dir) { continue }
+        let pid = std.num.parse_u64(d.name) catch { _ => continue }
+        let status = try { std.sys.Fs.read_text("/proc/${d.name}/status")? } catch { _ => continue }
+        let name = ""
+        let rss: u64 = 0
+        for line in status.lines() {
+            if line.starts_with("Name:") { name = line[5..line.len()].trim() }
+            else if line.starts_with("VmRSS:") {
+                let (num_s, _unit) = split_word(line[6..line.len()])
+                rss = (std.num.parse_u64(num_s) ?? 0) * 1024
+            }
+        }
+        if name.len() > 0 && rss > 0 { entries.push((pid, rss, name)) }
+    }
+    build_linux_memory(entries, totals)
+}
+
+pub fn read_memory() -> MemSample needs { std.sys.Process, std.sys.Fs, WinSys } {
     if std.os.windows() { return read_win_memory() }
+    if std.os.linux() { return read_memory_linux() }
     let total = std.num.parse_u64(output_of("/usr/sbin/sysctl", ["-n", "hw.memsize"]).trim()) ?? 0
     let ps = output_of("/bin/ps", ["-axo", "pid=,comm="])
     let top = output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem,command"])
@@ -147,7 +223,7 @@ pub fn read_memory() -> MemSample needs { std.sys.Process, WinSys } {
 }
 
 /// Sends one reading for each `true` it is sent, and returns on `false`.
-pub fn memory_worker(asks: std.sync.Channel<bool>, results: std.sync.Channel<MemSample>) needs { std.sys.Process, WinSys } {
+pub fn memory_worker(asks: std.sync.Channel<bool>, results: std.sync.Channel<MemSample>) needs { std.sys.Process, std.sys.Fs, WinSys } {
     loop {
         let go = asks.recv() catch { _ => return }
         if !go { return }

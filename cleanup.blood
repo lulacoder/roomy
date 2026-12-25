@@ -94,9 +94,12 @@ pub fn Ground.inside(g: Ground, name: str, parent: str, own: u32) -> Ground {
     if std.os.windows() {
         for s in ["Windows", "Program Files", "Program Files (x86)", "ProgramData", "AppData", "scoop"] { if name == s { project = false } }
     }
+    if std.os.linux() && parent == "" {
+        for s in ["dev", "run", "sys", "proc", "boot"] { if name == s { project = false } }
+    }
     // Other apps' private data. macOS guards it, and so does Roomy.
     let sealed = name == "Containers" || name == "Group Containers"
-    Ground { project: (project || (own & GIT) != 0) && !sealed, home: (g.home || parent == "Users") && !sealed }
+    Ground { project: (project || (own & GIT) != 0) && !sealed, home: (g.home || parent == "Users" || (std.os.linux() && parent == "home")) && !sealed }
 }
 
 /// Decides whether `name`, in `parent`, in `grand`, can be cleaned up. `own` marks the files in the

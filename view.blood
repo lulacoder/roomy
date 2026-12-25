@@ -92,6 +92,7 @@ const PLACE_NOTES: [str; 3] = ["your own files", "the whole disk", "installed ap
 
 pub fn place_path(home: str, i: u64) -> str {
     if std.os.windows() { return if i == 0 { home.clone() } else if i == 1 { "C:/" } else { "C:/Program Files" } }
+    if std.os.linux() { return if i == 0 { home.clone() } else if i == 1 { "/" } else { "/usr" } }
     if i == 0 { home.clone() } else if i == 1 { "/System/Volumes/Data" } else { "/Applications" }
 }
 
@@ -265,10 +266,11 @@ fn draw_header(s: State, mut v: ui.View<Msg>) {
         }
         v.space()
         if s.tab is .Disk && !s.starting() {
+            let reveal_tip = if std.os.windows() { "Show in Explorer" } else if std.os.linux() { "Show in Files" } else { "Show in Finder" }
             v.text("status", if s.scanning { "Scanning…" } else { "${commas(it_count(s))} files" }, muted)
-            ui.kit.icon_button(mut v, "reveal", if std.os.windows() { "Show in Explorer" } else { "Show in Finder" }, "folder", .Md, .Ghost, .Dark, .Reveal)
+            ui.kit.icon_button(mut v, "reveal", reveal_tip, "folder", .Md, .Ghost, .Dark, .Reveal)
             ui.kit.icon_button(mut v, "again", "Scan again", "arrow.clockwise", .Md, .Ghost, .Dark, .Rescan)
-            ui.kit.icon_button(mut v, "places", "Choose another place", if std.os.windows() { "house" } else { "square.grid.2x2" }, .Md, .Ghost, .Dark, .Places)
+            ui.kit.icon_button(mut v, "places", "Choose another place", if std.os.windows() || std.os.linux() { "house" } else { "square.grid.2x2" }, .Md, .Ghost, .Dark, .Places)
         }
     }
 }
@@ -281,7 +283,7 @@ fn draw_welcome(s: State, mut v: ui.View<Msg>) {
         v.text("title", "What's using your space?", title)
         v.text("sub", "Pick a bubble. You can throw them around too.", muted)
         v.space()
-        v.text("note", if std.os.windows() { "Roomy only reads names and sizes. Windows keeps a few folders to itself." } else { "Roomy only reads names and sizes. macOS may ask before it can look in some folders." }, muted)
+        v.text("note", if std.os.macos() { "Roomy only reads names and sizes. macOS may ask before it can look in some folders." } else { "Roomy only reads names and sizes. ${system_name()} keeps a few folders to itself." }, muted)
     }
 }
 
@@ -297,7 +299,7 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     let kids = if disk { s.disk.ranked(s.disk_at).len() } else { s.mem.ranked(s.mem_at).len() }
     let rows: f32 = if kids == 0 { 34.0 } else if kids > 80 { 3074.0 } else { kids.to_f32() * 38.0 }
     let ticked = disk && s.picks.len() > 0
-    let offer = ticked || if disk { s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
+    let offer = ticked || if disk { !std.os.linux() && s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
     let told = s.news.len() > 0
     // The panel is as tall as what it lists, up to the height of the window.
     let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { if disk { 34.0 } else { 48.0 } } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)

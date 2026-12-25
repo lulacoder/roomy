@@ -91,3 +91,7 @@ test "liquid fills shapes to their real share and always comes to rest" {
     // Half full by area is half way up a circle.
     assert (fill_height(0.5) - 1.0).abs() < 0.01
 }
+
+test "a project inside ~/dev stays cleanable on macOS" {
+    assert ground_at("/Users/me/dev/web").project
+}

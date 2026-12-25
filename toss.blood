@@ -96,6 +96,7 @@ fn toss(path: str, home: str, dir: bool) -> str needs { std.sys.Process, std.os.
 
 /// Whether a node can be ticked in the list.
 pub fn State.can_pick(s: State, id: u32) -> bool {
+    if std.os.linux() { return false }
     let n = s.disk.nodes[id.to_u64()]
     if id == 0u32 || !(n.kind is .Dir || n.kind is .File) { return false }
     can_toss(usual_path(s.disk.path(id)), s.home, std.os.windows())

@@ -75,7 +75,7 @@ fn mark(mut s: State) {
 }
 
 fn set_clean(mut s: State, on: bool) {
-    if s.starting() || s.leaving > 0 || (on && s.review) || (on && s.tab is .Memory && s.running.len() == 0) { return }
+    if s.starting() || s.leaving > 0 || (on && s.review) || (on && s.tab is .Memory && s.running.len() == 0) || (on && s.tab is .Disk && std.os.linux()) { return }
     s.clean = on
     s.review = false
     s.only = .Keep
@@ -296,6 +296,14 @@ fn reveal(s: State) needs { std.sys.Process, WinSys } {
     // "Small files" is a group, not a real file, so show its folder.
     if s.disk.nodes[id.to_u64()].kind is .Small { id = s.disk.nodes[id.to_u64()].parent }
     if std.os.windows() { win_reveal(s.disk.path(id)); return }
+    if std.os.linux() {
+        let path = s.disk.path(id)
+        let target = if s.disk.nodes[id.to_u64()].kind is .File { split_path(path).1 } else { path }
+        let cmd = std.sys.command("xdg-open")
+        cmd.args = [target]
+        let _ = try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }
+        return
+    }
     let cmd = std.sys.command("/usr/bin/open")
     cmd.args = ["-R", s.disk.path(id)]
     let _ = try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }
@@ -434,7 +442,7 @@ fn run_window(mut s: State, shot: bool, steps: Vec<str>, jobs: std.sync.Channel<
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, walk.DarwinBulkSys, ui.WindowHost, WinSys } {
         let args = std.os.args()
-        let s = State { home: if std.os.windows() { tidy_path(std.os.env("USERPROFILE") ?? "C:/Users") } else { std.os.env("HOME") ?? "/Users" } }
+        let s = State { home: if std.os.windows() { tidy_path(std.os.env("USERPROFILE") ?? "C:/Users") } else if std.os.linux() { std.os.env("HOME") ?? "/home" } else { std.os.env("HOME") ?? "/Users" } }
         // Rules about places go by where a path really leads.
         let own = real_path(s.home)
         if own.len() > 0 { s.home = move own }
@@ -452,7 +460,7 @@ pub fn main() -> u8 {
         let readings: std.sync.Channel<MemSample> = std.sync.Channel.new(0)
         let shot = args.len() >= 1 && args[0] == "--script"
         // Blood can't report this setting yet, so ask the system directly.
-        s.stage.still = !shot && if std.os.windows() { win_still() } else { output_of("/usr/bin/defaults", ["read", "com.apple.Accessibility", "ReduceMotionEnabled"]).trim() == "1" }
+        s.stage.still = !shot && if std.os.windows() { win_still() } else if std.os.macos() { output_of("/usr/bin/defaults", ["read", "com.apple.Accessibility", "ReduceMotionEnabled"]).trim() == "1" } else { false }
         let rest: u64 = if shot { 1 } else { 0 }
         if args.len() > rest {
             if args[rest] == "memory" { s.tab = .Memory; measure(mut s, asks) }

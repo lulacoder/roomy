@@ -44,9 +44,57 @@ pub enum Job {
 
 struct Folder { id: u32, path: str, dev: u64 }
 
+/// Lists one folder on Linux using `open_dir_nofollow`, `list_dir`, and `lstat` (compatible with Blood 0.0.19).
+fn list_folder_linux(f: Folder) -> Listing needs { std.os.Libc } {
+    let out = Listing { dev: f.dev }
+    try {
+        let dir = std.os.DirFd.open_dir_nofollow(f.path)?
+        defer dir.close_quiet()
+        if out.dev == 0 {
+            out.dev = try { std.sys.stat_dev(std.os.lstat(f.path)?) } catch { _ => 0 }
+        }
+        let entries = dir.list_dir()?
+        for e in entries {
+            out.marks |= mark_of(std.bytes.of_str(e.name))
+            let full = std.path.join(f.path, e.name)
+            match e.kind {
+                .Dir => {
+                    if out.dev != 0 {
+                        let sub_dev = try { std.sys.stat_dev(std.os.lstat(full)?) } catch { _ => out.dev }
+                        if sub_dev != 0 && sub_dev != out.dev { continue }
+                    }
+                    out.items.push(Found { name: e.name.clone(), size: 0, dir: true })
+                }
+                .File => {
+                    try {
+                        let st = std.os.lstat(full)?
+                        let sz = std.sys.stat_size(st)
+                        let size: u64 = if sz > 0 { sz.to_u64() } else { 0 }
+                        let nlink = std.sys.stat_nlink(st)
+                        let ino = std.sys.stat_ino(st)
+                        if nlink > 1 && ino != 0 {
+                            out.links.push(Link { ino, size })
+                        } else if size >= BIG_FILE {
+                            out.items.push(Found { name: e.name.clone(), size, dir: false })
+                        } else {
+                            out.small += size
+                            out.small_count += 1
+                        }
+                    } catch { _ => {} }
+                }
+                .Symlink | .Other => {}
+            }
+        }
+    } catch {
+        std.os.Errno { code } => out.denied = code == 1 || code == 13
+    }
+    out
+}
+
 /// Lists one folder. Folders on another disk, and folders that are only in iCloud, are left out.
 fn list_folder(f: Folder) -> Listing needs { std.os.Libc, walk.DarwinBulkSys, WinSys } {
     if std.os.windows() { return win_list(f) }
+    if std.os.linux() { return list_folder_linux(f) }
     let out = Listing { dev: f.dev }
     try {
         let dir = std.os.DirFd.open_dir_nofollow(f.path)?

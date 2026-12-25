@@ -153,7 +153,7 @@ pub fn is_full(path: str) -> bool {
 }
 
 // Words that differ between the two.
-pub fn system_name() -> str { if std.os.windows() { "Windows" } else { "macOS" } }
+pub fn system_name() -> str { if std.os.windows() { "Windows" } else if std.os.linux() { "Linux" } else { "macOS" } }
 pub fn bin_name() -> str { if std.os.windows() { "Recycle Bin" } else { "Trash" } }
 /// The group for everything the system runs that has no window.
-pub fn background() -> str { if std.os.windows() { "Windows background" } else { "macOS background" } }
+pub fn background() -> str { if std.os.windows() { "Windows background" } else if std.os.linux() { "Linux background" } else { "macOS background" } }
