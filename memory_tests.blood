@@ -25,11 +25,12 @@ test "memory in use leaves out files that are only cached" {
 }
 
 test "linux meminfo and process grouping" {
-    let meminfo = "MemTotal:       16384000 kB\nMemFree:         2000000 kB\nMemAvailable:    8384000 kB\nBuffers:          500000 kB\nCached:          4000000 kB\nSReclaimable:     500000 kB\n"
+    let meminfo = "MemTotal:       16384000 kB\nMemFree:         2000000 kB\nMemAvailable:    8384000 kB\nBuffers:          500000 kB\nCached:          4000000 kB\nShmem:           1000000 kB\nSReclaimable:     500000 kB\n"
     let totals = parse_proc_meminfo(meminfo)
     assert totals.total == 16384000 * 1024
     assert totals.used == 8000000 * 1024
-    assert totals.cached == 5000000 * 1024
+    assert totals.cached == 4000000 * 1024
+    assert totals.used + totals.cached <= totals.total
 
     let m = build_linux_memory([(10u64, 1024 * 1024, "systemd"), (20u64, 2048 * 1024, "firefox")], totals)
     let .Some(ff) = m.tree.child_named(0u32, "firefox") else { assert false; return }

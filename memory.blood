@@ -144,6 +144,7 @@ pub fn parse_proc_meminfo(text: str) -> MemTotals {
     let avail: u64 = 0
     let buffers: u64 = 0
     let cached: u64 = 0
+    let shmem: u64 = 0
     let sreclaim: u64 = 0
     for line in text.lines() {
         let at = line.find(":") catch { _ => continue }
@@ -154,12 +155,17 @@ pub fn parse_proc_meminfo(text: str) -> MemTotals {
         else if key == "MemAvailable" { avail = kb * 1024 }
         else if key == "Buffers" { buffers = kb * 1024 }
         else if key == "Cached" { cached = kb * 1024 }
+        else if key == "Shmem" { shmem = kb * 1024 }
         else if key == "SReclaimable" { sreclaim = kb * 1024 }
     }
+    let used = if total > avail { total - avail } else { 0 }
+    let file_cache = if cached > shmem { cached - shmem } else { 0 }
+    let reclaim = buffers + file_cache + sreclaim
+    let room = if total > used { total - used } else { 0 }
     MemTotals {
         total
-        used: if total > avail { total - avail } else { 0 }
-        cached: buffers + cached + sreclaim
+        used
+        cached: if reclaim > room { room } else { reclaim }
     }
 }
 
