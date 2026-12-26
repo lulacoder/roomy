@@ -39,9 +39,12 @@ open Roomy.app
 
 Or open one folder right away: `Roomy.app/Contents/MacOS/roomy ~/code`
 
-**Linux:** you need Blood, Clang 16+ and the system libraries required by Blood's `ui` package. Scanning and Memory are supported; cleanup and Trash are disabled on Linux for now.
+**Linux (experimental):** you need Blood, Clang 19 or newer and the system libraries required by Blood's `ui` package, including wgpu-native v29. You can look at your disk and memory; cleanup and Trash are turned off on Linux for now.
+
+A plain build stops with "GNU-style inline assembly is disabled". That is [a bug in Blood](https://github.com/anomalyco/blood/issues/229). Until it is fixed, set `BLOOD_CC` to the small compiler wrapper described there, using your Clang 19. The wrapper turns off one of Blood's safety checks on packages, so use it only for this build. The buttons at the top right work but have no pictures yet.
 
 ```sh
+blood pkg fetch
 blood build roomy.main --release -o roomy
 ./roomy
 ```
