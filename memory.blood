@@ -228,19 +228,31 @@ fn read_memory_linux() -> MemSample needs { std.sys.Fs } {
 const HIDDEN_FOR_NS: u64 = 60_000_000_000
 
 /// What is kept from one reading to the next.
-pub struct Reader { hidden: Map<u64, Hidden>, asked_at: u64 }
+pub struct Reader {
+    hidden: Map<u64, Hidden>
+    /// When `top` was last asked, whatever came of it.
+    asked_at: Option<u64> = .None
+}
 
-pub fn Reader.new() -> Reader { Reader { hidden: Map.new(), asked_at: 0 } }
+pub fn Reader.new() -> Reader { Reader { hidden: Map.new() } }
+
+/// Whether it is time to ask `top`. An answer without anything useful in it is no reason to ask sooner.
+pub fn Reader.due(r: Reader, now: u64) -> bool {
+    match r.asked_at { .Some(at) => now - at >= HIDDEN_FOR_NS, .None => true }
+}
+
+/// Keeps what `top` said, or what it said before if this time there was nothing.
+pub fn Reader.learn(mut r: Reader, now: u64, move hidden: Map<u64, Hidden>) {
+    r.asked_at = .Some(now)
+    if hidden.len() > 0 { r.hidden = move hidden }
+}
 
 pub fn Reader.read(mut r: Reader) -> MemSample needs { std.sys.Process, std.sys.Fs, WinSys, MacSys } {
     if std.os.windows() { return read_win_memory() }
     if std.os.linux() { return read_memory_linux() }
     let text = mac_memory()
     let now = std.perf.now_ns()
-    if r.hidden.len() == 0 || now - r.asked_at >= HIDDEN_FOR_NS {
-        r.hidden = find_hidden(output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"]), text)
-        r.asked_at = now
-    }
+    if r.due(now) { r.learn(now, find_hidden(output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"]), text)) }
     build_memory(text, r.hidden)
 }
 
