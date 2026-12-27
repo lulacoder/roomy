@@ -20,7 +20,7 @@ A native app for macOS, Windows and Linux, written in [Blood](https://github.com
 - **Liquid.** Orange liquid shows how much of each folder can be rebuilt, to scale.
 - **Clean up.** Tick folders such as `node_modules` or `target`, review the full paths, then move them to the Trash or the Recycle Bin.
 - **Move anything.** Tick any file or folder in the list, check the paths, and confirm to move it to the Trash or the Recycle Bin.
-- **Memory.** Every running app, refreshed every three seconds.
+- **Memory.** Every running app, refreshed every three seconds. On a Mac, what macOS itself runs is refreshed every minute.
 - **Quit apps.** On a Mac, tick open apps in Memory, review them, then quit them together. They can still ask you to save, and none is forced.
 
 ## Build and run

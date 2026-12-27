@@ -9,9 +9,9 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }
     ]
-    // Nothing but Blood on macOS, where `std.os.Libc` (opening folders) counts as FFI.
     ffi: Ffi {
-        symbols: ["roomy_win_*"]
+        symbols: ["roomy_win_*", "roomy_mac_*"]
+        macos: Link { c_sources: ["macos.c"], c_flags: ["-std=c17"], frameworks: ["AppKit", "CoreFoundation"] }
         windows: Link {
             c_sources: ["windows.c"]
             c_flags: ["-std=c23", "-DUNICODE", "-D_UNICODE", "-DCOBJMACROS"]

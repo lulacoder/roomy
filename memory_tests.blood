@@ -1,10 +1,11 @@
 namespace roomy
 
-const TOP: str = "Processes: 4 total\n\nPID    MEM   COMMAND\n30     220M+ Foo Helper\n20     100M  Foo\n10     1024K mds\n0      2G    kernel_task\n"
-const PS: str = "   20 /Applications/Foo.app/Contents/MacOS/Foo\n   30 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n   10 /System/Library/mds\n"
+// `total page anonymous purgeable wired compressed files`, then `pid bytes dock path`.
+const MAC: str = "999 16384 210 10 100 50 500\n20 104857600 1 /Applications/Foo.app/Contents/MacOS/Foo\n30 230686720 0 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n10 - 0 /System/Library/mds\n0 - 0 kernel_task\n"
+const TOP: str = "Processes: 4 total\n\nPID    MEM\n30     220M+\n20     100M\n10     1024K\n0      2G\n"
 
 test "helper processes are grouped under their app" {
-    let m = build_memory(TOP, PS, [], MemTotals {})
+    let m = build_memory(MAC, find_hidden(TOP, MAC))
     let mb: u64 = 1024 * 1024
     let .Some(foo) = m.tree.child_named(0u32, "Foo") else { assert false; return }
     assert m.tree.nodes[foo.to_u64()].size == 320 * mb
@@ -13,15 +14,26 @@ test "helper processes are grouped under their app" {
     let .Some(mac) = m.tree.child_named(0u32, background()) else { assert false; return }
     assert m.tree.nodes[mac.to_u64()].kind == .System
     assert m.tree.nodes[mac.to_u64()].size == mb
+    let .Some(kernel) = m.tree.child_named(0u32, "macOS kernel") else { assert false; return }
+    assert m.tree.nodes[kernel.to_u64()].size == 2048 * mb
+}
+
+test "what top said is kept only for the program it was about" {
+    let hidden = find_hidden(TOP, MAC)
+    // `top` is only needed for the two that macOS wouldn't tell.
+    assert hidden.len() == 2
+    let later = "999 16384 210 10 100 50 500\n10 - 0 /usr/libexec/other\n11 - 0 /usr/libexec/newer\n0 - 0 kernel_task\n"
+    let m = build_memory(later, hidden)
     assert m.tree.child_named(0u32, "macOS kernel").is_some()
+    assert m.tree.child_named(0u32, background()).is_none()
 }
 
 test "memory in use leaves out files that are only cached" {
-    let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages wired down:    100.\nPages purgeable:   10.\nFile-backed pages:   500.\nAnonymous pages:   210.\nPages occupied by compressor:   50.\n"
-    let m = parse_vm(vm, 999)
+    let m = build_memory(MAC, Map.new()).totals
     assert m.used == 350 * 16384
     assert m.cached == 510 * 16384
     assert m.total == 999
+    assert mac_totals("") == MemTotals {}
 }
 
 test "linux meminfo and process grouping" {

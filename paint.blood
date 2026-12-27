@@ -66,8 +66,9 @@ fn tri(mut out: Vec<ui.engine.TriInst>, a: Pt, b: Pt, c: Pt, ia: ui.Color, ib: u
 /// A soft round light that fades to nothing.
 fn glow(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, r: f32, ink: ui.Color, alpha: f32) {
     let mid = Pt { x, y }
-    let n: u64 = if r > 200.0 { 48 } else if r > 60.0 { 30 } else { 16 }
-    let rings: u64 = if r > 60.0 { 6 } else { 2 }
+    // Triangles are most of what a frame costs, and a soft edge hides how few there are.
+    let n: u64 = if r > 200.0 { 32 } else if r > 60.0 { 20 } else { 12 }
+    let rings: u64 = if r > 200.0 { 6 } else if r > 60.0 { 4 } else { 2 }
     let seams = SHARP_AB | SHARP_BC | SHARP_CA
     for j in 0..n {
         // Turned a little: a seam at exactly 45 degrees runs through pixel centers and shows on Windows.

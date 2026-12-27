@@ -9,6 +9,9 @@ namespace roomy
 
 const TITLE: str = "Roomy"
 
+/// How long after the pointer last did something new readings still glide into place.
+const WATCHED_FOR_NS: u64 = 5_000_000_000
+
 fn spec() -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
@@ -223,20 +226,32 @@ fn collect(mut s: State, found: std.sync.Channel<Batch>, readings: std.sync.Chan
         s.since += 1
         if ended || s.since >= 4 { s.since = 0; sync(mut s, .Same); if s.clean || ended { refresh(mut s) } }
     }
-    while readings.try_recv() is .Ok(m) {
-        s.asked = false
-        // The list must not change under the pointer while apps are being ticked.
-        if s.clean && s.tab is .Memory { continue }
-        // Every reading is a new tree, so find the open app again by name.
-        let open: Option<str> = if s.mem_at == 0u32 { .None } else { .Some(s.mem.nodes[s.mem_at.to_u64()].name.clone()) }
-        let first = s.mem.nodes.len() == 0
-        let was = s.mem_at
-        let MemSample { tree, totals, running } = move m
-        s.mem = move tree
-        s.totals = totals
-        s.running = move running
-        s.mem_at = match open { .Some(name) => s.mem.child_named(0u32, name) ?? 0u32, .None => 0u32 }
-        if s.tab is .Memory { s.selected = .None; sync(mut s, if first { .Swap } else if was != 0u32 && s.mem_at == 0u32 { .Zoom } else { .Same }) }
+    while readings.try_recv() is .Ok(m) { take(mut s, move m) }
+}
+
+/// Puts a new reading in place of the last one.
+fn take(mut s: State, move m: MemSample) {
+    s.asked = false
+    // The list must not change under the pointer while apps are being ticked.
+    if s.clean && s.tab is .Memory { return }
+    // Every reading is a new tree, so find the open app again by name.
+    let open: Option<str> = if s.mem_at == 0u32 { .None } else { .Some(s.mem.nodes[s.mem_at.to_u64()].name.clone()) }
+    let first = s.mem.nodes.len() == 0
+    let was = s.mem_at
+    let MemSample { tree, totals, running } = move m
+    s.mem = move tree
+    s.totals = totals
+    s.running = move running
+    s.mem_at = match open { .Some(name) => s.mem.child_named(0u32, name) ?? 0u32, .None => 0u32 }
+    // Readings never stop coming, and drawing is most of what they cost. So they only glide into
+    // place while someone is around, and never cut short what already moves.
+    s.watched = std.perf.now_ns() - s.touched < WATCHED_FOR_NS
+    let resting = !s.stage.busy
+    if s.tab is .Memory {
+        s.selected = .None
+        let change: Change = if first { .Swap } else if was != 0u32 && s.mem_at == 0u32 { .Zoom } else { .Same }
+        sync(mut s, change)
+        if change is .Same && resting && !s.watched { s.stage.arrive() }
     }
 }
 
@@ -311,6 +326,9 @@ fn reveal(s: State) needs { std.sys.Process, WinSys } {
 }
 
 fn update(mut s: State, msg: Msg, jobs: std.sync.Channel<Job>, found: std.sync.Channel<Batch>, asks: std.sync.Channel<bool>, readings: std.sync.Channel<MemSample>, errands: std.sync.Channel<Errand>, outcomes: std.sync.Channel<Outcome>) needs { std.sys.Process, WinSys } {
+    // Things sliding under a pointer that rests also send messages, and those don't count.
+    let same = match msg { .Poll | .Measure | .Over(_) | .Off => true, .Point { what, x, y } => what is .Leave || (what is .Move && x == s.stage.px && y == s.stage.py), _ => false }
+    if !same { s.touched = std.perf.now_ns(); s.watched = true }
     match msg {
         .Show(tab) => {
             if tab == s.tab || s.leaving > 0 { return }
@@ -366,7 +384,11 @@ fn update(mut s: State, msg: Msg, jobs: std.sync.Channel<Job>, found: std.sync.C
         .Review(on) => { if s.leaving == 0 && !s.waiting() { s.review = on && s.picks.len() > 0 } }
         .Move => move_picks(mut s, errands)
         .Poll => collect(mut s, found, readings, outcomes)
-        .Measure => measure(mut s, asks)
+        .Measure => {
+            measure(mut s, asks)
+            // Most readings take a few milliseconds. Waiting for one saves drawing the window an extra time.
+            if !s.stage.busy { if readings.recv_timeout(15_000_000) is .Ok(m) { take(mut s, move m) } }
+        }
     }
 }
 
@@ -441,7 +463,7 @@ fn run_window(mut s: State, shot: bool, steps: Vec<str>, jobs: std.sync.Channel<
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, walk.DarwinBulkSys, ui.WindowHost, WinSys } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, walk.DarwinBulkSys, ui.WindowHost, WinSys, MacSys } {
         let args = std.os.args()
         let s = State { home: if std.os.windows() { tidy_path(std.os.env("USERPROFILE") ?? "C:/Users") } else if std.os.linux() { std.os.env("HOME") ?? "/home" } else { std.os.env("HOME") ?? "/Users" } }
         // Rules about places go by where a path really leads.
@@ -461,7 +483,7 @@ pub fn main() -> u8 {
         let readings: std.sync.Channel<MemSample> = std.sync.Channel.new(0)
         let shot = args.len() >= 1 && args[0] == "--script"
         // Blood can't report this setting yet, so ask the system directly.
-        s.stage.still = !shot && if std.os.windows() { win_still() } else if std.os.macos() { output_of("/usr/bin/defaults", ["read", "com.apple.Accessibility", "ReduceMotionEnabled"]).trim() == "1" } else { false }
+        s.stage.still = !shot && if std.os.windows() { win_still() } else if std.os.macos() { mac_still() } else { false }
         let rest: u64 = if shot { 1 } else { 0 }
         if args.len() > rest {
             if args[rest] == "memory" { s.tab = .Memory; measure(mut s, asks) }

@@ -194,3 +194,26 @@ test "a click in the city finds the roof under it, and turning is not a click" {
     assert st.touch(.Up, p.x + 80.0, p.y).is_none()
     assert settle(mut st) < 1200
 }
+
+test "going straight to the end of a refresh leaves nothing to move" {
+    for form in [Form.Rings, .Blocks, .Bubbles, .City] {
+        let t = Tree.with_root("/top", .App)
+        for i in 0..12 { let a = t.add(0u32, "app ${i}", .App); t.grow(a, 1_000_000 + i * 200_000, 1) }
+        let st = Stage { area: VIEW }
+        st.set_form(form)
+        st.show(plan(t, 0u32, 0, VIEW), .Swap)
+        let _ = settle(mut st)
+        t.grow(1u32, 9_000_000, 1)
+        st.show(plan(t, 0u32, 0, VIEW), .Same)
+        st.arrive()
+        // Even a slow frame doesn't set it off again.
+        assert !st.busy
+        let .Some(i) = st.item(name_key("app 0")) else { assert false; return }
+        assert st.items[i].size == 10_000_000
+        if !(form is .Bubbles) { continue }
+        for a in st.items { for b in st.items {
+            if a.key == b.key || a.depth != 1 || b.depth != 1 { continue }
+            assert overlap(a.p[CX].x, a.p[CY].x, a.p[CR].x, b.p[CX].x, b.p[CY].x, b.p[CR].x).2 < GAP + 2.0
+        } }
+    }
+}

@@ -821,6 +821,13 @@ pub fn Stage.step(mut st: Stage, dt: f32, turning: bool) {
     st.busy = going
 }
 
+/// Goes straight to where everything would come to rest, bubbles too. Nothing is left to move, so
+/// whoever calls this has to see to it that the window is drawn once more.
+pub fn Stage.arrive(mut st: Stage) {
+    for _i in 0..600 { if !st.busy { break } ; st.step(1.0 / 60.0, false) }
+    st.busy = false
+}
+
 /// Jumps to the end, for people who asked macOS to reduce motion.
 fn Stage.land(mut st: Stage) {
     st.rise = Glide.at(if st.form is .City { 1.0 } else { 0.0 })
@@ -910,7 +917,8 @@ fn Stage.float(mut st: Stage, dt: f32) -> bool {
         st.items[i].p[CY] = Glide { x: st.items[i].p[CY].x, v: vy, to: st.items[i].p[CY].x }
     }
     if st.held.is_some() { return true }
-    if (st.calm > 0.6 && fastest < 5.0) || st.calm > 4.0 {
+    // Bubbles that touch keep trembling a little, too little to see, so don't wait for that to end.
+    if (st.calm > 0.6 && fastest < 5.0) || st.calm > 2.2 {
         for i in ids { st.items[i].p[CX].v = 0.0; st.items[i].p[CY].v = 0.0 }
         return false
     }

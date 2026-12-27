@@ -1,12 +1,5 @@
 namespace roomy
 
-const APPS: str = " 1) \"Foo\" ASN:0x0-0x2002: \n    bundleID=\"x.foo\"\n    pid = 20 type=\"Foreground\" flavor=3 Version=\"1\" \n    pid = 30 type=\"UIElement\" flavor=3 Version=\"1\" \n    pid = 40 !signalled type=\"Foreground\" flavor=3 \n    pid = 21 type=\"Foreground\" flavor=3 \n    pid = 0 type=\"Foreground\" flavor=3 \n"
-
-test "only programs with a Dock icon are found" {
-    assert dock_pids(APPS) == [20u64, 40u64, 21u64]
-    assert dock_pids("").len() == 0
-}
-
 test "the desktop, background programs and Roomy itself are never offered" {
     assert can_quit("/Applications/Foo.app/Contents/MacOS/Foo")
     assert can_quit("/System/Applications/Mail.app/Contents/MacOS/Mail")
@@ -17,9 +10,8 @@ test "the desktop, background programs and Roomy itself are never offered" {
 }
 
 test "an app is offered once, with its main processes and not its helpers" {
-    let top = "PID    MEM   COMMAND\n30     220M  Foo Helper\n20     100M  Foo\n21     50M   Foo\n40     90M   Finder\n10     1024K mds\n"
-    let ps = "   20 /Applications/Foo.app/Contents/MacOS/Foo\n   21 /Applications/Foo.app/Contents/MacOS/Foo\n   30 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n   40 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n   10 /System/Library/mds\n"
-    let m = build_memory(top, ps, dock_pids(APPS), MemTotals {})
+    let text = "999 16384 210 10 100 50 500\n20 100 1 /Applications/Foo.app/Contents/MacOS/Foo\n21 50 1 /Applications/Foo.app/Contents/MacOS/Foo\n30 220 0 /Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper\n40 90 1 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\n10 1 0 /System/Library/mds\n"
+    let m = build_memory(text, Map.new())
     assert m.running.len() == 1
     assert m.running[0].pids == [20u64, 21u64]
     assert m.tree.nodes[m.running[0].id.to_u64()].name == "Foo"

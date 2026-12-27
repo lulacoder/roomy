@@ -1,0 +1,22 @@
+/// What Roomy needs from macOS. The calls themselves are in macos.c.
+namespace roomy
+
+shareable extern service MacSys {
+    @target(os: "macos")
+    fn memory(mut buf: [u8]) -> i64 = "roomy_mac_memory";
+    @target(os: "macos")
+    fn still() -> i32 = "roomy_mac_still";
+}
+
+/// The totals, then a line per process. `build_memory` reads it.
+fn mac_memory() -> str needs { MacSys } {
+    if std.os.target() is .MacOs {
+        let buf = std.bytes.Bytes.zeroed(1048576)
+        let room: [u8] = buf.slice_mut(0u64, 1048576u64)
+        let n = MacSys.memory(mut room)
+        if n > 0 { return std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) ?? "" }
+    }
+    ""
+}
+
+fn mac_still() -> bool needs { MacSys } { if std.os.target() is .MacOs { MacSys.still() != 0 } else { false } }
