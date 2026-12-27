@@ -1,5 +1,9 @@
-/// Memory use per app. `top` reports the same per-process number as Activity Monitor, and `ps`
-/// says where each program lives, which is how helper processes get grouped under their app.
+/// Memory use per app, with the same per-process number as Activity Monitor. Where a program lives
+/// says which app it belongs to, which is how helper processes get grouped.
+///
+/// On a Mac the numbers come straight from the system, except for what other users and macOS itself
+/// run: only root may read those. `top` runs as root, but costs far more than all the rest together,
+/// so it is asked now and then and its numbers are kept in between.
 namespace roomy
 
 @derive(Copy, Eq, Show)
@@ -60,75 +64,76 @@ pub fn app_of(path: str) -> (str, Kind) {
     if kind is .System { (background(), kind) } else { (last_part(path), kind) }
 }
 
-/// Builds the tree from the text `top` and `ps` print. `dock` is every process with a Dock icon.
-pub fn build_memory(top: str, ps: str, dock: Vec<u64>, totals: MemTotals) -> MemSample {
+/// How much a process that only root can read was using, and its path, since numbers get reused.
+pub struct Hidden { size: u64, path: str }
+
+/// Splits one line about a process: its number, its size or `-`, whether it has a Dock icon, its path.
+fn mac_row(line: str) -> (u64, str, bool, str) {
+    let (pid, a) = split_word(line)
+    let (size, b) = split_word(a)
+    let (dock, path) = split_word(b)
+    (std.num.parse_u64(pid) ?? 0, size, dock == "1", path)
+}
+
+/// Picks out of what `top` prints the sizes that `text` lacks.
+pub fn find_hidden(top: str, text: str) -> Map<u64, Hidden> {
     let paths: Map<u64, str> = Map.new()
-    for line in ps.lines() {
-        let (pid, path) = split_word(line)
-        paths.insert(std.num.parse_u64(pid) ?? 0, path)
+    for line in text.lines() {
+        let (pid, size, _dock, path) = mac_row(line)
+        if size == "-" { paths.insert(pid, path) }
     }
+    let out: Map<u64, Hidden> = Map.new()
+    let in_table = false
+    for line in top.lines() {
+        if line.starts_with("PID") { in_table = true; continue }
+        if !in_table { continue }
+        let (pid_text, rest) = split_word(line)
+        let pid = std.num.parse_u64(pid_text) catch { _ => continue }
+        let path = paths.get(pid) catch { _ => continue }
+        out.insert(pid, Hidden { size: parse_mem(split_word(rest).0), path })
+    }
+    out
+}
+
+/// Builds the tree from what macos.c wrote and what `top` said about the rest.
+pub fn build_memory(text: str, hidden: Map<u64, Hidden>) -> MemSample {
     let t = Tree.with_root("Everything running", .App)
     let apps: Map<str, u32> = Map.new()
     let running: Vec<Running> = []
-    let in_table = false
-    for line in top.lines() {
-        if line.starts_with("PID") {
-            in_table = true
-        } else if in_table {
-            let (pid_text, rest) = split_word(line)
-            let (mem, command) = split_word(rest)
-            let pid = std.num.parse_u64(pid_text) ?? 0
-            let size = parse_mem(mem)
-            if pid_text.len() > 0 && size > 0 {
-                // Processes that ended between the two commands have no path.
-                let path = paths.get(pid) catch { _ => command.clone() }
-                let (app, kind) = if pid == 0 { ("macOS kernel", Kind.System) } else { app_of(path) }
-                let parent = apps.get(app) catch { _ => {
-                    let id = t.add(0u32, app, kind)
-                    apps.insert(app.clone(), id)
-                    id
-                } }
-                let id = t.add(parent, "${last_part(path)} (${pid})", .Proc)
-                t.grow(id, size, 1)
-                let docked = false
-                for d in dock { if d == pid { docked = true } }
-                if docked && can_quit(path) {
-                    let known = false
-                    for i in 0..running.len() { if running[i].id == parent { running[i].pids.push(pid); known = true } }
-                    if !known { running.push(Running { id: parent, pids: [pid] }) }
-                }
-            }
+    let totals = MemTotals {}
+    let first = true
+    for line in text.lines() {
+        if first { totals = mac_totals(line); first = false; continue }
+        let (pid, size_text, docked, path) = mac_row(line)
+        let size: u64 = 0
+        if size_text != "-" { size = std.num.parse_u64(size_text) ?? 0 }
+        else if hidden.get_view(pid) is .Some(h) { if h.path == path { size = h.size } }
+        if size == 0 { continue }
+        let (app, kind) = if pid == 0 { ("macOS kernel", Kind.System) } else { app_of(path) }
+        let parent = apps.get(app) catch { _ => {
+            let id = t.add(0u32, app, kind)
+            apps.insert(app.clone(), id)
+            id
+        } }
+        let id = t.add(parent, "${last_part(path)} (${pid})", .Proc)
+        t.grow(id, size, 1)
+        if docked && can_quit(path) {
+            let known = false
+            for i in 0..running.len() { if running[i].id == parent { running[i].pids.push(pid); known = true } }
+            if !known { running.push(Running { id: parent, pids: [pid] }) }
         }
     }
     MemSample { tree: move t, totals, running: move running }
 }
 
-/// Reads `vm_stat`, using the same sums as Activity Monitor.
-pub fn parse_vm(text: str, total: u64) -> MemTotals {
-    let page: u64 = 16384
-    let anonymous: u64 = 0
-    let purgeable: u64 = 0
-    let wired: u64 = 0
-    let packed: u64 = 0
-    let files: u64 = 0
-    for line in text.lines() {
-        let at = line.find(":") catch { _ => continue }
-        let name = line[0..at]
-        let value = line[at + 1..line.len()].trim().replace(".", "")
-        if name.starts_with("Mach Virtual Memory") {
-            // "(page size of 16384 bytes)"
-            for word in value.split(" ") { let n = std.num.parse_u64(word) ?? 0; if n > 0 { page = n } }
-            continue
-        }
-        let n = std.num.parse_u64(value) ?? 0
-        if name == "Anonymous pages" { anonymous = n }
-        else if name == "Pages purgeable" { purgeable = n }
-        else if name == "Pages wired down" { wired = n }
-        else if name == "Pages occupied by compressor" { packed = n }
-        else if name == "File-backed pages" { files = n }
-    }
+/// Reads the first line macos.c writes, using the same sums as Activity Monitor.
+pub fn mac_totals(line: str) -> MemTotals {
+    let n: Vec<u64> = []
+    for word in line.split(" ") { n.push(std.num.parse_u64(word) ?? 0) }
+    if n.len() < 7 { return MemTotals {} }
+    let (page, anonymous, purgeable, wired, packed, files) = (n[1], n[2], n[3], n[4], n[5], n[6])
     let apps = if anonymous > purgeable { anonymous - purgeable } else { 0 }
-    MemTotals { total, used: (apps + wired + packed) * page, cached: (files + purgeable) * page }
+    MemTotals { total: n[0], used: (apps + wired + packed) * page, cached: (files + purgeable) * page }
 }
 
 fn output_of(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
@@ -219,20 +224,32 @@ fn read_memory_linux() -> MemSample needs { std.sys.Fs } {
     build_linux_memory(entries, totals)
 }
 
-pub fn read_memory() -> MemSample needs { std.sys.Process, std.sys.Fs, WinSys } {
+/// How long the numbers from `top` are good for. One look costs as much as a minute of the rest.
+const HIDDEN_FOR_NS: u64 = 60_000_000_000
+
+/// What is kept from one reading to the next.
+pub struct Reader { hidden: Map<u64, Hidden>, asked_at: u64 }
+
+pub fn Reader.new() -> Reader { Reader { hidden: Map.new(), asked_at: 0 } }
+
+pub fn Reader.read(mut r: Reader) -> MemSample needs { std.sys.Process, std.sys.Fs, WinSys, MacSys } {
     if std.os.windows() { return read_win_memory() }
     if std.os.linux() { return read_memory_linux() }
-    let total = std.num.parse_u64(output_of("/usr/sbin/sysctl", ["-n", "hw.memsize"]).trim()) ?? 0
-    let ps = output_of("/bin/ps", ["-axo", "pid=,comm="])
-    let top = output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem,command"])
-    build_memory(top, ps, dock_pids(output_of("/usr/bin/lsappinfo", ["list"])), parse_vm(output_of("/usr/bin/vm_stat", []), total))
+    let text = mac_memory()
+    let now = std.perf.now_ns()
+    if r.hidden.len() == 0 || now - r.asked_at >= HIDDEN_FOR_NS {
+        r.hidden = find_hidden(output_of("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"]), text)
+        r.asked_at = now
+    }
+    build_memory(text, r.hidden)
 }
 
 /// Sends one reading for each `true` it is sent, and returns on `false`.
-pub fn memory_worker(asks: std.sync.Channel<bool>, results: std.sync.Channel<MemSample>) needs { std.sys.Process, std.sys.Fs, WinSys } {
+pub fn memory_worker(asks: std.sync.Channel<bool>, results: std.sync.Channel<MemSample>) needs { std.sys.Process, std.sys.Fs, WinSys, MacSys } {
+    let r = Reader.new()
     loop {
         let go = asks.recv() catch { _ => return }
         if !go { return }
-        let _ = results.send(read_memory())
+        let _ = results.send(r.read())
     }
 }

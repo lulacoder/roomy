@@ -82,6 +82,9 @@ pub struct State {
     trouble: str = ""
     /// How the last cleanup went.
     news: str = ""
+    /// When the pointer or the keyboard last did something, and whether that was just now.
+    touched: u64 = 0
+    watched: bool = true
     width: f32 = 1180.0
     height: f32 = 760.0
 }
@@ -329,8 +332,10 @@ fn draw_gauge(s: State, mut v: ui.View<Msg>) {
     if s.totals.total == 0 { return }
     let w = LIST_W - 36.0
     let all = s.totals.total.to_f64()
-    let used = v.spring("used", w * (s.totals.used.to_f64() / all).to_f32(), ui.motion.SETTLE)
-    let cached = v.spring("cached", w * (s.totals.cached.to_f64() / all).to_f32(), ui.motion.SETTLE)
+    // No springs: one of them moving, however little, draws the whole window at the display's full
+    // rate, and every reading would set these off.
+    let used = w * (s.totals.used.to_f64() / all).to_f32()
+    let cached = w * (s.totals.cached.to_f64() / all).to_f32()
     let track = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.08)), radius: 4.0, clip_children: true })
     v.row("gauge", ui.Box { w: .Fixed(w), h: .Fixed(8.0), gap: 2.0, style: track }) { mut v =>
         v.rect("used", ui.Box { w: .Fixed(large(used, 1.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0x4a8fe8u32)) }) })
@@ -362,6 +367,7 @@ fn draw_rows(s: State, tree: Tree, at: u32, mut v: ui.View<Msg>) {
             free.push(ok)
             if ok { any = true }
         }
+        let lively = s.tab is .Disk || s.watched
         let held = any && at != 0u32 && (s.is_picked(at) || s.held_by(at))
         for i in 0..shown {
             let id = ranked[i]
@@ -369,7 +375,7 @@ fn draw_rows(s: State, tree: Tree, at: u32, mut v: ui.View<Msg>) {
             let key = s.key_for(tree, id)
             let lit = s.stage.hover == .Some(key) || s.selected == .Some(id)
             let row = v.style(ui.Style {
-                radius: 9.0, animate: true, fade_enter: true
+                radius: 9.0, animate: lively, fade_enter: lively
                 bg: .Some(ui.Color.from_rgb(0xffffffu32, if lit { 0.09 } else { 0.0 })), pressed_bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.14))
             })
             // Rows are known by what they show, so they slide to their new place when the order changes.
@@ -392,7 +398,8 @@ fn draw_rows(s: State, tree: Tree, at: u32, mut v: ui.View<Msg>) {
                         v.space()
                         v.text("size", human(n.size, s.step()), v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) }))
                     }
-                    let bar = v.spring("bar", (LIST_W - 36.0 - room) * (n.size.to_f64() / whole).to_f32(), ui.motion.REFLOW)
+                    let long = (LIST_W - 36.0 - room) * (n.size.to_f64() / whole).to_f32()
+                    let bar = if s.tab is .Disk { v.spring("bar", long, ui.motion.REFLOW) } else { long }
                     let ink = ui.Color.over_srgb(rgb(fill_of(tree, id)), rgb(0xffffffu32), 0.14)
                     // The orange end of a bar is what can go.
                     let part = if n.tint { 0.0 } else { bar * part_of(n.junk, n.size) }
