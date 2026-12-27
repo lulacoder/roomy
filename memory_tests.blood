@@ -28,6 +28,20 @@ test "what top said is kept only for the program it was about" {
     assert m.tree.child_named(0u32, background()).is_none()
 }
 
+test "top is asked once a minute, even when it has nothing to say" {
+    let r = Reader.new()
+    assert r.due(5)
+    r.learn(5, find_hidden("", MAC))
+    assert r.hidden.len() == 0
+    assert !r.due(3_000_000_005)
+    assert r.due(60_000_000_005)
+    // One bad answer doesn't throw away the last good one.
+    r.learn(60_000_000_005, find_hidden(TOP, MAC))
+    r.learn(120_000_000_005, find_hidden("", MAC))
+    assert r.hidden.len() == 2
+    assert !r.due(123_000_000_005)
+}
+
 test "memory in use leaves out files that are only cached" {
     let m = build_memory(MAC, Map.new()).totals
     assert m.used == 350 * 16384
