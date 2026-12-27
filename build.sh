@@ -16,7 +16,7 @@ cat > "$app/Info.plist" <<'P'
   <key>CFBundleIconFile</key><string>roomy</string>
   <key>CFBundleExecutable</key><string>roomy</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2</string>
+  <key>CFBundleShortVersionString</key><string>0.3</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDesktopFolderUsageDescription</key><string>Roomy reads file names and sizes to show what is using space.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>Roomy reads file names and sizes to show what is using space.</string>
