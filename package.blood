@@ -1,7 +1,7 @@
 /// `roomy`: see what is using your disk and your memory.
 Package {
     name: "roomy"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "roomy.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
