@@ -4,6 +4,8 @@ set -e
 cd "$(dirname "$0")"
 PATH="$HOME/.blood/bin:$PATH"
 app=Roomy.app/Contents
+# The oldest macOS the app opens on. Blood would pick 15. Keep LSMinimumSystemVersion below the same.
+export MACOSX_DEPLOYMENT_TARGET=13.0
 mkdir -p "$app/MacOS" "$app/Resources"
 cp icon/roomy.icns "$app/Resources/"
 blood build roomy.main --release -o "$app/MacOS/roomy"
@@ -17,6 +19,7 @@ cat > "$app/Info.plist" <<'P'
   <key>CFBundleExecutable</key><string>roomy</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.4</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDesktopFolderUsageDescription</key><string>Roomy reads file names and sizes to show what is using space.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>Roomy reads file names and sizes to show what is using space.</string>
