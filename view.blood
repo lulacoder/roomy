@@ -686,8 +686,8 @@ fn tick(mut v: ui.View<Msg>, on: bool) {
     let face = v.style(ui.Style {
         radius: 5.0, animate: true, bg: .Some(if on { rgb(MOLTEN) } else { ui.Color.from_rgb(0xffffffu32, 0.04) }), border_w: 1.0, border: .Some(if on { rgb(CREST) } else { ui.Color.from_rgb(0xffffffu32, 0.32) })
     })
-    v.stack("tick", ui.Box { w: .Fixed(17.0), h: .Fixed(17.0), align: .Center, justify: .Center, style: face }) { mut v =>
-        if on { v.text("mark", "✓", v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), color: .Some(rgb(0x2a1006u32)) })) }
+    v.stack("tick", ui.Box { w: .Fixed(17.0), h: .Fixed(17.0), style: face }) { mut v =>
+        if on { v.system_symbol_styled("mark", "checkmark", 17.0, 11.0, 2, .Color { color: rgb(0x2a1006u32) }, ui.StyleId.none()) }
     }
 }
 
