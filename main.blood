@@ -167,7 +167,7 @@ fn settle_quit(mut s: State, o: Outcome) {
         else if s.failed == 0 { gone }
         else if s.failed == 1 { "${gone} ${s.trouble}." }
         else { "${gone} ${s.failed} are still open." }
-    // Back to live readings, which stood still while there was something to tick.
+    // Back to showing every reading in full, which waited while there was something to tick.
     set_clean(mut s, false)
     s.news = told
 }
@@ -232,8 +232,8 @@ fn collect(mut s: State, found: std.sync.Channel<Batch>, readings: std.sync.Chan
 /// Puts a new reading in place of the last one.
 fn take(mut s: State, move m: MemSample) {
     s.asked = false
-    // The list must not change under the pointer while apps are being ticked.
-    if s.clean && s.tab is .Memory { return }
+    // The list must not move under the pointer while apps are being ticked, but what quit has to go.
+    if s.clean && s.tab is .Memory { drop_closed(mut s, m); return }
     // Every reading is a new tree, so find the open app again by name.
     let open: Option<str> = if s.mem_at == 0u32 { .None } else { .Some(s.mem.nodes[s.mem_at.to_u64()].name.clone()) }
     let first = s.mem.nodes.len() == 0
@@ -253,6 +253,43 @@ fn take(mut s: State, move m: MemSample) {
         sync(mut s, change)
         if change is .Same && resting && !s.watched { s.stage.arrive() }
     }
+}
+
+/// Takes out the apps that have quit since the list was made, and leaves the rest as it was.
+fn drop_closed(mut s: State, m: MemSample) {
+    // Apps being asked to quit are counted by `settle_quit`. And a reading with nothing in it failed.
+    if s.leaving > 0 || m.tree.nodes.len() == 0 || m.tree.nodes[0].size == 0 { return }
+    let gone: Vec<u32> = []
+    for id in s.mem.nodes[0].kids {
+        let n = s.mem.nodes[id.to_u64()]
+        if n.size > 0 && m.tree.child_named(0u32, n.name).is_none() { gone.push(id) }
+    }
+    let open: Vec<Running> = []
+    for r in s.running {
+        for now in m.running {
+            // An app that was opened again in between has new processes.
+            if m.tree.nodes[now.id.to_u64()].name == s.mem.nodes[r.id.to_u64()].name { open.push(Running { id: r.id, pids: now.pids.clone() }) }
+        }
+    }
+    let fewer = open.len() < s.running.len()
+    s.running = move open
+    if gone.len() == 0 && !fewer { return }
+    let inside = false
+    for id in gone {
+        if s.mem_at == id { inside = true }
+        if s.selected is .Some(at) { if s.mem.within(at, id) { s.selected = .None } }
+        s.mem.cut(id)
+    }
+    if inside { s.mem_at = 0u32 }
+    let kept: Vec<u32> = []
+    for p in s.picks { for r in s.running { if r.id == p { kept.push(p) } } }
+    s.picks = move kept
+    if s.picks.len() == 0 { s.review = false }
+    let resting = !s.stage.busy
+    s.watched = std.perf.now_ns() - s.touched < WATCHED_FOR_NS
+    sync(mut s, if inside { .Zoom } else { .Same })
+    if s.running.len() == 0 { set_clean(mut s, false) } else { refresh(mut s) }
+    if !inside && resting && !s.watched { s.stage.arrive() }
 }
 
 fn measure(mut s: State, asks: std.sync.Channel<bool>) {
@@ -411,7 +448,7 @@ fn run_window(mut s: State, shot: bool, steps: Vec<str>, jobs: std.sync.Channel<
             if s.scanning || s.leaving > 0 { sh.every("scan", std.time.millis(16), .Poll) }
             if s.tab is .Memory {
                 if s.asked { sh.every("read", std.time.millis(50), .Poll) }
-                if !s.clean { sh.every("measure", std.time.millis(3000), .Measure) }
+                sh.every("measure", std.time.millis(3000), .Measure)
             }
         },
         { _id, s, mut v => size = v.vp(); draw(s, mut v) },

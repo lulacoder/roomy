@@ -42,3 +42,40 @@ test "apps are listed largest first, and what was ticked is added up" {
     set_clean(mut s, true)
     assert s.finds == [a]
 }
+
+test "an app that quits by itself leaves the list, and the rest stays put" {
+    let before = "999 16384 210 10 100 50 500\n20 900 1 /Applications/Foo.app/Contents/MacOS/Foo\n30 500 1 /Applications/Helium.app/Contents/MacOS/Helium\n31 100 0 /Applications/Helium.app/Contents/Helium Helper.app/Contents/MacOS/Helium Helper\n40 300 1 /Applications/Bar.app/Contents/MacOS/Bar\n"
+    let s = State { tab: .Memory }
+    take(mut s, build_memory(before, Map.new()))
+    set_clean(mut s, true)
+    let (foo, helium, bar) = (s.finds[0], s.finds[1], s.finds[2])
+    s.picks = [helium, bar]
+    // A failed reading says nothing about what quit.
+    take(mut s, build_memory("", Map.new()))
+    assert s.finds == [foo, helium, bar]
+    // Bar grew past Foo and was opened again, but keeps its place and its tick. Only Helium goes.
+    take(mut s, build_memory("999 16384 210 10 100 50 500\n20 900 1 /Applications/Foo.app/Contents/MacOS/Foo\n41 5000 1 /Applications/Bar.app/Contents/MacOS/Bar\n", Map.new()))
+    assert s.clean && s.finds == [foo, bar] && s.picks == [bar]
+    assert s.mem.nodes[0].size == 1200 && s.can_free() == 1200
+    for r in s.running { if r.id == bar { assert r.pids == [41u64] } }
+    // When what was under review quits there is nothing left to review.
+    s.review = true
+    take(mut s, build_memory("999 16384 210 10 100 50 500\n20 900 1 /Applications/Foo.app/Contents/MacOS/Foo\n", Map.new()))
+    assert s.clean && !s.review && s.finds == [foo] && s.picks.len() == 0
+    // And when nothing is left to quit, the list closes.
+    take(mut s, build_memory("999 16384 210 10 100 50 500\n50 70 0 /opt/homebrew/bin/node\n", Map.new()))
+    assert !s.clean && s.running.len() == 0
+}
+
+test "readings leave the list alone while apps are being asked to quit" {
+    let s = State { tab: .Memory }
+    take(mut s, build_memory("999 16384 210 10 100 50 500\n20 900 1 /Applications/Foo.app/Contents/MacOS/Foo\n30 2048 1 /Applications/Helium.app/Contents/MacOS/Helium\n", Map.new()))
+    set_clean(mut s, true)
+    let helium = s.finds[0]
+    s.picks = [helium]
+    s.leaving = 1
+    take(mut s, build_memory("999 16384 210 10 100 50 500\n20 900 1 /Applications/Foo.app/Contents/MacOS/Foo\n", Map.new()))
+    assert s.picks == [helium]
+    settle_quit(mut s, Outcome { id: helium, scan: 0, problem: "" })
+    assert s.news == "Quit 1 app using 2.0 KB."
+}
