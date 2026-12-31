@@ -305,7 +305,7 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     let offer = ticked || if disk { !std.os.linux() && s.disk.nodes[0].junk > 0 } else { s.running.len() > 0 }
     let told = s.news.len() > 0
     // The panel is as tall as what it lists, up to the height of the window.
-    let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { if disk { 34.0 } else { 48.0 } } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
+    let tall = v.spring("panel-h", small((if disk { 92.0 } else { 144.0 }) + (if offer { 46.0 } else { 0.0 }) + (if told { if disk { 34.0 } else { 48.0 } } else { 0.0 }) + rows, s.height - HEAD_H - 4.0 - EDGE), motion.REFLOW)
     v.stack("panel-at", layer(s.width - LIST_W - EDGE, HEAD_H + 4.0)) { mut v =>
         v.col("panel", ui.Box { w: .Fixed(LIST_W), h: .Fixed(tall), style: v.style(ui.Style { fade_enter: true, clip_children: true, ..glass(18.0) }), pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 8.0 } }) { mut v =>
             v.col("sum", ui.Box { gap: 2.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 10.0 } }) { mut v =>
@@ -399,7 +399,7 @@ fn draw_rows(s: State, tree: Tree, at: u32, mut v: ui.View<Msg>) {
                         v.text("size", human(n.size, s.step()), v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(t.muted) }))
                     }
                     let long = (LIST_W - 36.0 - room) * (n.size.to_f64() / whole).to_f32()
-                    let bar = if s.tab is .Disk { v.spring("bar", long, ui.motion.REFLOW) } else { long }
+                    let bar = if s.tab is .Disk { v.spring("bar", long, motion.REFLOW) } else { long }
                     let ink = ui.Color.over_srgb(rgb(fill_of(tree, id)), rgb(0xffffffu32), 0.14)
                     // The orange end of a bar is what can go.
                     let part = if n.tint { 0.0 } else { bar * part_of(n.junk, n.size) }
@@ -584,7 +584,7 @@ fn draw_clean(s: State, mut v: ui.View<Msg>) {
     let sorts: u64 = 0
     for x in s.sums { if x > 0 { sorts += 1 } }
     let listed: f32 = if s.review { s.picks.len().to_f32() * (if disk { 62.0 } else { 46.0 }) } else { sorts.to_f32() * 32.0 + 40.0 + (if s.finds.len() > LISTED { LISTED } else { s.finds.len() }).to_f32() * 44.0 }
-    let tall = v.spring("panel-h", small(118.0 + listed + 74.0, s.height - HEAD_H - 4.0 - EDGE), ui.motion.REFLOW)
+    let tall = v.spring("panel-h", small(118.0 + listed + 74.0, s.height - HEAD_H - 4.0 - EDGE), motion.REFLOW)
     v.stack("panel-at", layer(s.width - LIST_W - EDGE, HEAD_H + 4.0)) { mut v =>
         v.col("clean-panel", ui.Box { w: .Fixed(LIST_W), h: .Fixed(tall), style: v.style(ui.Style { fade_enter: true, clip_children: true, ..glass(18.0) }), pad: ui.Insets { left: 8.0, top: 12.0, right: 8.0, bottom: 2.0 } }) { mut v =>
             v.col("sum", ui.Box { gap: 2.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 10.0 } }) { mut v =>
@@ -594,7 +594,7 @@ fn draw_clean(s: State, mut v: ui.View<Msg>) {
                     if s.leaving == 0 { small_button(mut v, "back", if s.review { "Back" } else { "Done" }, if s.review { .Review(false) } else { .Clean(false) }) }
                 }
                 let sum = if s.review { s.picked_size() } else if disk { s.disk.nodes[0].junk } else { s.can_free() }
-                let shown = v.spring("total", (sum.to_f64() / 1000.0).to_f32(), ui.motion.SETTLE)
+                let shown = v.spring("total", (sum.to_f64() / 1000.0).to_f32(), motion.SETTLE)
                 v.text("total", human((large(shown, 0.0).to_f64() * 1000.0).to_u64(), s.step()), big)
             }
             if s.review { draw_review(s, mut v) } else { draw_finds(s, mut v) }
@@ -627,7 +627,7 @@ fn draw_finds(s: State, mut v: ui.View<Msg>) {
             let on = s.only == k
             let faded = s.only != .Keep && !on
             let full = LIST_W - 20.0
-            let bar = v.spring("sort${i}", full * (s.sums[i].to_f64() / most.to_f64()).to_f32(), ui.motion.REFLOW)
+            let bar = v.spring("sort${i}", full * (s.sums[i].to_f64() / most.to_f64()).to_f32(), motion.REFLOW)
             v.col("s${i}", ui.Box { h: .Fixed(32.0), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 4.0 }, style: v.style(ui.Style { opacity: if faded { 0.45 } else { 1.0 }, animate: true }) }) { mut v =>
                 v.stack("tube", ui.Box { w: .Fixed(full), h: .Fixed(28.0), style: v.style(ui.Style { radius: 8.0, clip_children: true, bg: .Some(rgb(0x2a1812u32)), hover_bg: .Some(rgb(0x3a2118u32)), border_w: if on { 1.5 } else { 0.5 }, border: .Some(ui.Color.from_rgb(0xffd9a8u32, if on { 0.9 } else { 0.14 })) }) }) { mut v =>
                     v.on_click(.Only(k))

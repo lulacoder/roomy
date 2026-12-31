@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BLOOD_VERSION: "0.0.22"
-  BLOOD_SHA256: 52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff
+  BLOOD_VERSION: "0.0.28"
+  BLOOD_SHA256: 096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b
 
 jobs:
   build:
@@ -51,11 +51,10 @@ jobs:
           foreach ($v in 'INCLUDE', 'LIB', 'LIBPATH') { "$v=$([Environment]::GetEnvironmentVariable($v))" | Out-File $env:GITHUB_ENV -Append }
           'C:/Program Files/LLVM/bin' | Out-File $env:GITHUB_PATH -Append
 
-      # package.lock is for the version of Blood the Mac app is built with.
       - name: Check
         run: |
           clang --version
-          blood pkg update
+          blood pkg fetch
           blood check
 
       - name: Test

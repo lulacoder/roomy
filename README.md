@@ -30,7 +30,7 @@ install. It needs 64-bit Windows 10 or 11 on an Intel or AMD processor from abou
 signed, so Windows may warn you the first time: choose *More info*, then *Run anyway*. Folders you have no
 access to are left out. To build it yourself, see [build-windows.ps1](build-windows.ps1).
 
-**Mac:** you need Apple silicon, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.19.
+**Mac:** you need Apple silicon, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.28. The app it builds opens on macOS 14.4 or later.
 
 ```sh
 ./build.sh
@@ -39,7 +39,7 @@ open Roomy.app
 
 Or open one folder right away: `Roomy.app/Contents/MacOS/roomy ~/code`
 
-**Linux (experimental):** you need Blood, Clang 19 or newer and the system libraries required by Blood's `ui` package, including wgpu-native v29. You can look at your disk and memory; cleanup and Trash are turned off on Linux for now.
+**Linux (experimental):** you need Blood 0.0.28, Clang 19 or newer and the system libraries required by Blood's `ui` package, including wgpu-native v29. You can look at your disk and memory; cleanup and Trash are turned off on Linux for now.
 
 A plain build stops with "GNU-style inline assembly is disabled". That is [a bug in Blood](https://github.com/anomalyco/blood/issues/229). Until it is fixed, set `BLOOD_CC` to the small compiler wrapper described there, using your Clang 19. The wrapper turns off one of Blood's safety checks on packages, so use it only for this build. The buttons at the top right work but have no pictures yet.
 

@@ -430,7 +430,7 @@ fn draw_tags(s: State, mut v: ui.View<Msg>) {
         taken.push(at)
         let alpha = here * (1.0 - st.focus.x * 0.75 * (1.0 - within(it.hot.x * 1.6, 0.0, 1.0)))
         // Lines and tags glide when they have to make room.
-        let y = v.spring("tag-y${it.key}", at.y, ui.motion.REFLOW)
+        let y = v.spring("tag-y${it.key}", at.y, motion.REFLOW)
         v.stack("post${it.key}", layer(foot_at.x, y + at.h)) { mut v =>
             v.rect("post", ui.Box { w: .Fixed(1.0), h: .Fixed(large(foot_at.y - y - at.h, 0.0)), style: v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.45 * alpha)) }) })
         }

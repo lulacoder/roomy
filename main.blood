@@ -15,7 +15,7 @@ const WATCHED_FOR_NS: u64 = 5_000_000_000
 fn spec() -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.app.Size.new(1180.0, 760.0), min: .Some(ui.app.Size.new(860.0, 560.0))
+            initial_size: ui.Size.new(1180.0, 760.0), min: .Some(ui.Size.new(860.0, 560.0))
             toolbar: .Unified { sidebar_w: 0.0 }
         }
         capacity: 2048
